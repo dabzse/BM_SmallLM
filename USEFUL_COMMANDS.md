@@ -97,35 +97,35 @@ sudo bash "$USB/linux/triage.sh"
 #### C) Kézi beszélgetés különböző modellekkel
 
 ```bash
-# Magyar általános rendszergazda (Qwen 2.5 1.5B, 4+ GB RAM):
-"$USB/bin/llama-tux-cpu/llama-cli" -m "$USB/models/qwen2.5-1.5b-instruct-q4_k_m.gguf" \
+# Magyar általános rendszergazda (Gemma 2 2B — szebb magyar nyelv, 4+ GB RAM):
+"$USB/bin/llama-tux-cpu/llama-cli" -m "$USB/models/bartowski/gemma-2-2b-it-GGUF/gemma-2-2b-it-Q4_K_M.gguf" \
   --system-prompt-file "$USB/prompts/sysadmin_system_hu.txt" \
-  -c 4096 -t "$(nproc)" -cnv --color --temp 0.2
+  -c 4096 -t "$(nproc)" -cnv --color --repeat-penalty 1.15 --repeat-last-n 128 --temp 0.35
 
 # Parancs- és szkriptspecialista (Qwen 2.5 Coder 1.5B):
-"$USB/bin/llama-tux-cpu/llama-cli" -m "$USB/models/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf" \
+"$USB/bin/llama-tux-cpu/llama-cli" -m "$USB/models/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf" \
   --system-prompt-file "$USB/prompts/sysadmin_system_hu.txt" \
-  -c 4096 -t "$(nproc)" -cnv --color --temp 0.1
+  -c 4096 -t "$(nproc)" -cnv --color --repeat-penalty 1.15 --repeat-last-n 128 --temp 0.25
 
 # Erős gép / GPU Vulkan gyorsítással (Llama 3.2 3B, >=4 GB VRAM):
 LD_LIBRARY_PATH="$USB/bin/llama-tux-vulkan" "$USB/bin/llama-tux-vulkan/llama-cli" \
-  -m "$USB/models/llama-3.2-3b-instruct-q4_k_m.gguf" \
+  -m "$USB/models/bartowski/Llama-3.2-3B-Instruct-GGUF/llama-3.2-3b-instruct-q4_k_m.gguf" \
   --system-prompt-file "$USB/prompts/sysadmin_system_hu.txt" \
-  -c 4096 -t "$(nproc)" -ngl 99 -cnv --color --temp 0.2
+  -c 4096 -t "$(nproc)" -ngl 99 -cnv --color --repeat-penalty 1.15 --repeat-last-n 128 --temp 0.35
 
-# Régi / 1–2 GB RAM-os gép (SmolLM2 360M vagy Qwen 0.5B):
-"$USB/bin/llama-tux-cpu/llama-cli" -m "$USB/models/smollm2-360m-instruct-q4_k_m.gguf" \
+# Régi / 1–2 GB RAM-os gép (SmolLM2 360M + ismétlésgátló):
+"$USB/bin/llama-tux-cpu/llama-cli" -m "$USB/models/bartowski/SmolLM2-360M-Instruct-GGUF/smollm2-360m-instruct-q4_k_m.gguf" \
   --system-prompt-file "$USB/prompts/sysadmin_system_hu.txt" \
-  -c 2048 -t "$(nproc)" -cnv --color --temp 0.2
+  -c 2048 -t "$(nproc)" -cnv --color --repeat-penalty 1.15 --repeat-last-n 128 --temp 0.35
 
 # Diagnosztikai adatlap (saves/latest.txt) beadása közvetlen elemzésre:
 { cat "$USB/prompts/sysadmin_system_hu.txt"; echo -e "\nDIAGNOSZTIKA:\n"; cat "$USB/saves/latest.txt"; } > /tmp/ai_ctx.txt
-"$USB/bin/llama-tux-cpu/llama-cli" -m "$USB/models/qwen2.5-1.5b-instruct-q4_k_m.gguf" \
-  --system-prompt-file /tmp/ai_ctx.txt -c 4096 -t "$(nproc)" -cnv --color --temp 0.2
+"$USB/bin/llama-tux-cpu/llama-cli" -m "$USB/models/bartowski/gemma-2-2b-it-GGUF/gemma-2-2b-it-Q4_K_M.gguf" \
+  --system-prompt-file /tmp/ai_ctx.txt -c 4096 -t "$(nproc)" -cnv --color --repeat-penalty 1.15 --repeat-last-n 128 --temp 0.35
 
 # Valódi 32-bites (`bin/i686/llama-cli`) vagy No-AVX (`bin/noavx/llama-cli`) binárissal:
-"$USB/bin/i686/llama-cli" -m "$USB/models/smollm2-360m-instruct-q4_k_m.gguf" --no-mmap -c 2048 -t "$(nproc)" -cnv
-"$USB/bin/noavx/llama-cli" -m "$USB/models/qwen2.5-1.5b-instruct-q4_k_m.gguf" -c 4096 -t "$(nproc)" -cnv
+"$USB/bin/i686/llama-cli" -m "$USB/models/bartowski/SmolLM2-360M-Instruct-GGUF/smollm2-360m-instruct-q4_k_m.gguf" --no-mmap -c 2048 -t "$(nproc)" -cnv --repeat-penalty 1.15
+"$USB/bin/noavx/llama-cli" -m "$USB/models/bartowski/gemma-2-2b-it-GGUF/gemma-2-2b-it-Q4_K_M.gguf" -c 4096 -t "$(nproc)" -cnv --repeat-penalty 1.15
 ```
 
 ---
@@ -310,34 +310,34 @@ sudo bash "$USB/linux/triage.sh"
 
 ```bash
 # Fast general assistant (Llama 3.2 1B, 2.5–4+ GB RAM):
-"$USB/bin/llama-tux-cpu/llama-cli" -m "$USB/models/llama-3.2-1b-instruct-q4_k_m.gguf" \
+"$USB/bin/llama-tux-cpu/llama-cli" -m "$USB/models/bartowski/Llama-3.2-1B-Instruct-GGUF/llama-3.2-1b-instruct-q4_k_m.gguf" \
   --system-prompt-file "$USB/prompts/sysadmin_system_en.txt" \
-  -c 4096 -t "$(nproc)" -cnv --color --temp 0.2
+  -c 4096 -t "$(nproc)" -cnv --color --repeat-penalty 1.15 --repeat-last-n 128 --temp 0.35
 
 # Command & shell scripting specialist (Qwen 2.5 Coder 1.5B):
-"$USB/bin/llama-tux-cpu/llama-cli" -m "$USB/models/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf" \
+"$USB/bin/llama-tux-cpu/llama-cli" -m "$USB/models/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf" \
   --system-prompt-file "$USB/prompts/sysadmin_system_en.txt" \
-  -c 4096 -t "$(nproc)" -cnv --color --temp 0.1
+  -c 4096 -t "$(nproc)" -cnv --color --repeat-penalty 1.15 --repeat-last-n 128 --temp 0.25
 
 # High-RAM / GPU with Vulkan (Llama 3.2 3B, >=4 GB VRAM):
 LD_LIBRARY_PATH="$USB/bin/llama-tux-vulkan" "$USB/bin/llama-tux-vulkan/llama-cli" \
-  -m "$USB/models/llama-3.2-3b-instruct-q4_k_m.gguf" \
+  -m "$USB/models/bartowski/Llama-3.2-3B-Instruct-GGUF/llama-3.2-3b-instruct-q4_k_m.gguf" \
   --system-prompt-file "$USB/prompts/sysadmin_system_en.txt" \
-  -c 4096 -t "$(nproc)" -ngl 99 -cnv --color --temp 0.2
+  -c 4096 -t "$(nproc)" -ngl 99 -cnv --color --repeat-penalty 1.15 --repeat-last-n 128 --temp 0.35
 
-# Legacy 1–2 GB RAM PC (SmolLM2 360M or Qwen 0.5B):
-"$USB/bin/llama-tux-cpu/llama-cli" -m "$USB/models/smollm2-360m-instruct-q4_k_m.gguf" \
+# Legacy 1–2 GB RAM PC (SmolLM2 360M + repeat penalty):
+"$USB/bin/llama-tux-cpu/llama-cli" -m "$USB/models/bartowski/SmolLM2-360M-Instruct-GGUF/smollm2-360m-instruct-q4_k_m.gguf" \
   --system-prompt-file "$USB/prompts/sysadmin_system_en.txt" \
-  -c 2048 -t "$(nproc)" -cnv --color --temp 0.2
+  -c 2048 -t "$(nproc)" -cnv --color --repeat-penalty 1.15 --repeat-last-n 128 --temp 0.35
 
 # Feed saved triage report (saves/latest.txt) directly into AI context:
 { cat "$USB/prompts/sysadmin_system_en.txt"; echo -e "\nDIAGNOSTIC REPORT:\n"; cat "$USB/saves/latest.txt"; } > /tmp/ai_ctx.txt
-"$USB/bin/llama-tux-cpu/llama-cli" -m "$USB/models/llama-3.2-1b-instruct-q4_k_m.gguf" \
-  --system-prompt-file /tmp/ai_ctx.txt -c 4096 -t "$(nproc)" -cnv --color --temp 0.2
+"$USB/bin/llama-tux-cpu/llama-cli" -m "$USB/models/bartowski/Llama-3.2-1B-Instruct-GGUF/llama-3.2-1b-instruct-q4_k_m.gguf" \
+  --system-prompt-file /tmp/ai_ctx.txt -c 4096 -t "$(nproc)" -cnv --color --repeat-penalty 1.15 --repeat-last-n 128 --temp 0.35
 
 # Custom 32-bit (bin/i686/llama-cli) or No-AVX (bin/noavx/llama-cli) builds:
-"$USB/bin/i686/llama-cli" -m "$USB/models/smollm2-360m-instruct-q4_k_m.gguf" --no-mmap -c 2048 -t "$(nproc)" -cnv
-"$USB/bin/noavx/llama-cli" -m "$USB/models/llama-3.2-1b-instruct-q4_k_m.gguf" -c 4096 -t "$(nproc)" -cnv
+"$USB/bin/i686/llama-cli" -m "$USB/models/bartowski/SmolLM2-360M-Instruct-GGUF/smollm2-360m-instruct-q4_k_m.gguf" --no-mmap -c 2048 -t "$(nproc)" -cnv --repeat-penalty 1.15
+"$USB/bin/noavx/llama-cli" -m "$USB/models/bartowski/Llama-3.2-1B-Instruct-GGUF/llama-3.2-1b-instruct-q4_k_m.gguf" -c 4096 -t "$(nproc)" -cnv --repeat-penalty 1.15
 ```
 
 ---

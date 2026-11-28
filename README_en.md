@@ -72,15 +72,18 @@ Copy this entire directory to the **1st (large data) partition** of your Ventoy 
     │   ├── llama-win-cpu/       <- Windows x64 CPU FOSS binary (+ *.dll; no 32-bit x86 exists)
     │   └── llama-win-vulkan/    <- Windows x64 Vulkan GPU binary (+ *.dll)
     ├── lmstudio/                <- [Optional / Closed-Source Freeware GUI] LM-Studio-x64.AppImage (not required; llama-cli is 100% FOSS)
-    ├── models/                  <- Open-weight GGUF models (File Size | Runtime RAM | Recommended PC RAM)
-    │   ├── qwen2.5-1.5b-instruct-q4_k_m.gguf        <- General assistant, strong multilingual (~986 MB | ~1.5 GB RAM | 4+ GB PC)
-    │   ├── qwen2.5-coder-1.5b-instruct-q4_k_m.gguf  <- Command & scripting specialist (~986 MB | ~1.5 GB RAM | 4+ GB PC)
-    │   ├── llama-3.2-1b-instruct-q4_k_m.gguf        <- Meta ultra-fast compact model (~770 MB | ~1.2 GB RAM | 2.5-4+ GB PC)
-    │   ├── llama-3.2-3b-instruct-q4_k_m.gguf        <- Meta flagship 3B model (~2.02 GB | ~3.0 GB RAM | 8+ GB PC / GPU)
-    │   ├── gemma-3-1b-it-Q4_K_M.gguf                <- Google Gemma 3 compact model (~806 MB | ~1.3 GB RAM | 2.5-4+ GB PC)
-    │   ├── gemma-2-2b-it-Q4_K_M.gguf                <- Google Gemma 2 2B model (~1.63 GB | ~2.6 GB RAM | 4-6+ GB PC)
-    │   ├── qwen2.5-0.5b-instruct-q4_k_m.gguf        <- Compact model (~398 MB | ~650 MB RAM | 2-4 GB PC)
-    │   └── smollm2-360m-instruct-q4_k_m.gguf        <- Ultra-light micromodel (~271 MB | ~400 MB RAM | 1-2 GB legacy PC)
+    ├── models/                  <- Open-weight GGUF models in 2-level LM Studio layout (<publisher>/<repo>/*.gguf)
+    │   ├── Qwen/
+    │   │   ├── Qwen2.5-1.5B-Instruct-GGUF/qwen2.5-1.5b-instruct-q4_k_m.gguf        (~986 MB | ~1.5 GB RAM)
+    │   │   ├── Qwen2.5-Coder-1.5B-Instruct-GGUF/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf (~986 MB | ~1.5 GB RAM)
+    │   │   └── Qwen2.5-0.5B-Instruct-GGUF/qwen2.5-0.5b-instruct-q4_k_m.gguf        (~398 MB | ~650 MB RAM; micro)
+    │   ├── bartowski/
+    │   │   ├── Llama-3.2-1B-Instruct-GGUF/llama-3.2-1b-instruct-q4_k_m.gguf        (~770 MB | ~1.2 GB RAM)
+    │   │   ├── Llama-3.2-3B-Instruct-GGUF/llama-3.2-3b-instruct-q4_k_m.gguf        (~2.02 GB | ~3.0 GB RAM)
+    │   │   ├── gemma-2-2b-it-GGUF/gemma-2-2b-it-Q4_K_M.gguf                        (~1.63 GB | ~2.6 GB RAM)
+    │   │   └── SmolLM2-360M-Instruct-GGUF/smollm2-360m-instruct-q4_k_m.gguf        (~271 MB | ~400 MB RAM; micro)
+    │   └── lmstudio-community/
+    │       └── gemma-3-1b-it-GGUF/gemma-3-1b-it-Q4_K_M.gguf                        (~806 MB | ~1.3 GB RAM)
     ├── prompts/
     │   ├── sysadmin_system_en.txt   <- English system prompt rules
     │   └── sysadmin_system_hu.txt   <- Hungarian system prompt rules
@@ -115,37 +118,37 @@ Almost all mainstream Linux projects dropped 32-bit (`i386` / `i486` / `i586` / 
 
 This table explains the 32-bit/legacy, hybrid, and specialized rescue distributions from the sample layout above alongside additional proven options (predominantly 100% FOSS, with non-FOSS exceptions explicitly marked):
 
-| Distribution / tool                                          | Best use case for rescue / old hardware                                                               |                      Approx. ISO size (32 / 64-bit)                      |
-| :----------------------------------------------------------- | :---------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------: |
-| **Memtest86+** (`GPLv2`, FOSS)                               | Open-source RAM diagnostics *(note: PassMark MemTest86 and Parted Magic are commercial/proprietary!)* |                              **< 1 – 5 MB**                              |
-| **SliTaz** (`Base` / `Core` / `Core-Firefox`)                | Ultra-tiny graphical 32-bit Linux running fully in RAM (64–256 MB RAM PCs)                            |                             **~18 – 135 MB**                             |
-| **TinyCorePure64** / **CorePlus**                            | Modular ultra-minimal rescue (`TinyCorePure64`: 64-bit, `CorePlus`: 32-bit + Wi-Fi/X)                 |                         **~44 MB** / **~290 MB**                         |
-| **Super Grub2 Disk** (`2.06s4-multiarch`)                    | Booting any OS when GRUB/MBR/EFI bootloader is broken                                                 |                             **~25 – 100 MB**                             |
-| **ShredOS** (`x86` / `x86_64`)                               | Active open-source DBAN successor for secure disk wiping                                              |                            **~150 – 300 MB**                             |
-| **Slax** (32-bit Debian/Slackware)                           | Portable pocket desktop OS with Fluxbox (~256–512 MB RAM PCs)                                         |                            **~237 – 273 MB**                             |
-| **Clonezilla Live** (`3.2.0-5 i686` / `pae` / `amd64`)       | Bare-metal disk/partition cloning & image backup                                                      |                   **~388–389 MB** *(64-bit: ~525 MB)*                    |
-| **Puppy Linux** (e.g. `BookwormPup32` / legacy)              | Fast RAM-resident desktop for 512 MB – 2 GB RAM laptops                                               |                            **~300 – 800 MB**                             |
-| **ReactOS** (`LiveCD` / `BootCD`, `x86` FOSS `GPL`)          | 100% open-source Windows-compatible 32-bit OS for weak/legacy hardware                                |                    **~78 – 160 MB** *(ISO/ZIP)*                          |
-| **Hiren's BootCD (pre-PE `7.0` / `8.5` – `15.2`)** *(prop.)* | Mini Windows 98/XP + DOS toolkit for old 32-bit / low-RAM machines where PE x64 won't boot            |                        **~100 – 592 MB** *(v15.2)*                       |
-| **Porteus** (`5.01`, `i586` / `x86_64`)                      | Ultra-fast Slackware modular RAM-OS with multiple desktop choices                                     |                    **~520–605 MB** / **~510–617 MB**                     |
-| **GParted Live** (`1.6.0-10 i686` / `pae` / `amd64`)         | Dedicated graphical partition & filesystem editor                                                     |                     **~525 MB** *(64-bit: ~720 MB)*                      |
-| **Finnix** (`250+` / legacy `109`)                           | Lean Debian CLI sysadmin live CD for fast troubleshooting                                             |             **~528 MiB** *(64-bit)* / *(<200 MiB legacy 32)*             |
-| **IPFire** (`x86_64`) *(firewall/router installer)*          | Hardened 100% FOSS Linux firewall/router installer for on-site gateway recovery                       |                          **~557 MB** *(64-bit)*                          |
-| **Q4OS (Trinity)** (`i386` / `amd64`)                        | Classic low-RAM Debian + Trinity desktop (32- and 64-bit)                                             |                         **~314 – 703 MB** *(CD)*                         |
-| **Rescuezilla** (`v1.0.6` 32-bit / modern 64-bit)            | Beginner-friendly GUI Clonezilla alternative (`v1.0.6` = last 32-bit build)                           |                   **~667 MB** *(64-bit: ~1.0–1.7 GB)*                    |
-| **Redo Rescue** (`4.0.0`, `amd64`)                           | Clean point-and-click Debian GUI bare-metal backup & recovery                                         |                          **~726 MB** *(64-bit)*                          |
-| **CrunchBang** (`#! 11`) / **BunsenLabs** / **#!++**         | Ultra-fast Debian + Openbox (`Boron i386` = final 32-bit; `Carbon amd64` = current)                   | **~771 MB** (`#!`) / **~1.25 GB** (`Boron`) / **~2.1–2.3 GB** (`Carbon`) |
-| **SystemRescue** (`9.03 i686` / modern `amd64`)              | Full Swiss-army CLI/GUI Linux recovery toolkit                                                        |                     **~795 MB** *(64-bit: ~1.4 GB)*                      |
-| **Ultimate Boot CD** (`ubcd539.iso`) *(Freeware / mixed)*    | DOS/Linux hardware diagnostics — FOSS base, but includes proprietary vendor HDD/BIOS tools            |                               **~842 MB**                                |
-| **Grml** (`2024.02 i686` / modern `amd64`)                   | Pro Zsh/CLI sysadmin live ISO (RAID, LVM, ZFS, `ddrescue`, SSH)                                       |           **~458–859 MB** *(32-bit)* / **~583–996 MB** *(64)*            |
-| **Alpine Linux** (`Standard` / `Extended`, `x86` / `64`)     | Lightweight musl/BusyBox live ISO; *Extended* bundles offline recovery/server packages                |          **~240–268 MB** *(Std)* / **~953 MB–1.11 GB** *(Ext)*           |
-| **antiX** (32-bit `Core` / `Base` / `Full`)                  | No-systemd lightweight Debian distro built specifically for 256 MB–1 GB RAM PCs                       |               **~660 MB** (`Core`) – **~2.2 GB** (`Full`)                |
-| **SparkyLinux Rescue** (`i686` legacy / `amd64`)             | Debian + Openbox live rescue loaded with GUI & CLI repair utilities                                   |           **~1.2–1.3 GB** *(32-bit)* / **~1.5–2.1 GB** *(64)*            |
-| **MX Linux** (32-bit Xfce/Fluxbox)                           | Polished, reliable mid-weight 32-bit desktop & live USB tools                                         |                            **~1.4 – 2.1 GB**                             |
-| **Knoppix** (`9.1 CD` / `9.1–9.3 DVD`, **hybrid 32+64**)     | Classic Debian Swiss-army knife — single ISO boots both 32-bit and 64-bit CPUs!                       |             **~668 MiB** (`CD`) / **~4.4 – 4.6 GiB** (`DVD`)             |
-| **Linux Mint 19.3** (32-bit) / **LMDE 6** (32-bit)           | Full familiar desktop experience on final 32-bit Mint releases                                        |                      **~2.0–2.1 GB** / **~2.6 GB**                       |
-| **Debian Live 11.11** (`i386`)                               | Final Debian 11 32-bit Live desktop editions *(standard ~957 MB)*                                     |                     **~2.4 – 2.7 GB** *(+ ~957 MB)*                      |
-| **Mabox Linux** (`x86_64`)                                   | Fast, finely tuned Manjaro-based Openbox desktop for modern 64-bit hardware                           |                       **~2.7 – 3.6 GB** *(64-bit)*                       |
+| Distribution / tool                                          | Best use case for rescue / old hardware                                                                              |                      Approx. ISO size (32 / 64-bit)                      |
+| :----------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------: |
+| **Memtest86+** (`GPLv2`, 100% FOSS)                          | Open-source RAM diagnostics (BIOS+UEFI) *(PassMark MemTest86 Free is closed-source/UEFI-only; Parted Magic is paid)* |                              **< 1 – 5 MB**                              |
+| **SliTaz** (`Base` / `Core` / `Core-Firefox`)                | Ultra-tiny graphical 32-bit Linux running fully in RAM (64–256 MB RAM PCs)                                           |                             **~18 – 135 MB**                             |
+| **TinyCorePure64** / **CorePlus**                            | Modular ultra-minimal rescue (`TinyCorePure64`: 64-bit, `CorePlus`: 32-bit + Wi-Fi/X)                                |                         **~44 MB** / **~290 MB**                         |
+| **Super Grub2 Disk** (`2.06s4-multiarch`)                    | Booting any OS when GRUB/MBR/EFI bootloader is broken                                                                |                             **~25 – 100 MB**                             |
+| **ShredOS** (`x86` / `x86_64`)                               | Active open-source DBAN successor for secure disk wiping                                                             |                            **~150 – 300 MB**                             |
+| **Slax** (32-bit Debian/Slackware)                           | Portable pocket desktop OS with Fluxbox (~256–512 MB RAM PCs)                                                        |                            **~237 – 273 MB**                             |
+| **Clonezilla Live** (`3.2.0-5 i686` / `pae` / `amd64`)       | Bare-metal disk/partition cloning & image backup                                                                     |                   **~388–389 MB** *(64-bit: ~525 MB)*                    |
+| **Puppy Linux** (e.g. `BookwormPup32` / legacy)              | Fast RAM-resident desktop for 512 MB – 2 GB RAM laptops                                                              |                            **~300 – 800 MB**                             |
+| **ReactOS** (`LiveCD` / `BootCD`, `x86` FOSS `GPL`)          | 100% open-source Windows-compatible 32-bit OS for weak/legacy hardware                                               |                       **~78 – 160 MB** *(ISO/ZIP)*                       |
+| **Hiren's BootCD (pre-PE `7.0` / `8.5` – `15.2`)** *(prop.)* | Mini Windows 98/XP + DOS toolkit for old 32-bit / low-RAM machines where PE x64 won't boot                           |                       **~100 – 592 MB** *(v15.2)*                        |
+| **Porteus** (`5.01`, `i586` / `x86_64`)                      | Ultra-fast Slackware modular RAM-OS with multiple desktop choices                                                    |                    **~520–605 MB** / **~510–617 MB**                     |
+| **GParted Live** (`1.6.0-10 i686` / `pae` / `amd64`)         | Dedicated graphical partition & filesystem editor                                                                    |                     **~525 MB** *(64-bit: ~720 MB)*                      |
+| **Finnix** (`250+` / legacy `109`)                           | Lean Debian CLI sysadmin live CD for fast troubleshooting                                                            |             **~528 MiB** *(64-bit)* / *(<200 MiB legacy 32)*             |
+| **IPFire** (`x86_64`) *(firewall/router installer)*          | Hardened 100% FOSS Linux firewall/router installer for on-site gateway recovery                                      |                          **~557 MB** *(64-bit)*                          |
+| **Q4OS (Trinity)** (`i386` / `amd64`)                        | Classic low-RAM Debian + Trinity desktop (32- and 64-bit)                                                            |                         **~314 – 703 MB** *(CD)*                         |
+| **Rescuezilla** (`v1.0.6` 32-bit / modern 64-bit)            | Beginner-friendly GUI Clonezilla alternative (`v1.0.6` = last 32-bit build)                                          |                   **~667 MB** *(64-bit: ~1.0–1.7 GB)*                    |
+| **Redo Rescue** (`4.0.0`, `amd64`)                           | Clean point-and-click Debian GUI bare-metal backup & recovery                                                        |                          **~726 MB** *(64-bit)*                          |
+| **CrunchBang** (`#! 11`) / **BunsenLabs** / **#!++**         | Ultra-fast Debian + Openbox (`Boron i386` = final 32-bit; `Carbon amd64` = current)                                  | **~771 MB** (`#!`) / **~1.25 GB** (`Boron`) / **~2.1–2.3 GB** (`Carbon`) |
+| **SystemRescue** (`9.03 i686` / modern `amd64`)              | Full Swiss-army CLI/GUI Linux recovery toolkit                                                                       |                     **~795 MB** *(64-bit: ~1.4 GB)*                      |
+| **Ultimate Boot CD** (`ubcd539.iso`) *(Freeware / mixed)*    | DOS/Linux hardware diagnostics — FOSS base, but includes proprietary vendor HDD/BIOS tools                           |                               **~842 MB**                                |
+| **Grml** (`2024.02 i686` / modern `amd64`)                   | Pro Zsh/CLI sysadmin live ISO (RAID, LVM, ZFS, `ddrescue`, SSH)                                                      |           **~458–859 MB** *(32-bit)* / **~583–996 MB** *(64)*            |
+| **Alpine Linux** (`Standard` / `Extended`, `x86` / `64`)     | Lightweight musl/BusyBox live ISO; *Extended* bundles offline recovery/server packages                               |          **~240–268 MB** *(Std)* / **~953 MB–1.11 GB** *(Ext)*           |
+| **antiX** (32-bit `Core` / `Base` / `Full`)                  | No-systemd lightweight Debian distro built specifically for 256 MB–1 GB RAM PCs                                      |               **~660 MB** (`Core`) – **~2.2 GB** (`Full`)                |
+| **SparkyLinux Rescue** (`i686` legacy / `amd64`)             | Debian + Openbox live rescue loaded with GUI & CLI repair utilities                                                  |           **~1.2–1.3 GB** *(32-bit)* / **~1.5–2.1 GB** *(64)*            |
+| **MX Linux** (32-bit Xfce/Fluxbox)                           | Polished, reliable mid-weight 32-bit desktop & live USB tools                                                        |                            **~1.4 – 2.1 GB**                             |
+| **Knoppix** (`9.1 CD` / `9.1–9.3 DVD`, **hybrid 32+64**)     | Classic Debian Swiss-army knife — single ISO boots both 32-bit and 64-bit CPUs!                                      |             **~668 MiB** (`CD`) / **~4.4 – 4.6 GiB** (`DVD`)             |
+| **Linux Mint 19.3** (32-bit) / **LMDE 6** (32-bit)           | Full familiar desktop experience on final 32-bit Mint releases                                                       |                      **~2.0–2.1 GB** / **~2.6 GB**                       |
+| **Debian Live 11.11** (`i386`)                               | Final Debian 11 32-bit Live desktop editions *(standard ~957 MB)*                                                    |                     **~2.4 – 2.7 GB** *(+ ~957 MB)*                      |
+| **Mabox Linux** (`x86_64`)                                   | Fast, finely tuned Manjaro-based Openbox desktop for modern 64-bit hardware                                          |                       **~2.7 – 3.6 GB** *(64-bit)*                       |
 
 > [!TIP]
 > **Where to find discontinued / legacy Linux ISOs reliably?**
@@ -204,13 +207,13 @@ The top of the file contains a clean **bilingual service sheet (HU/EN)** suitabl
 ## 5. Hardware tiers, dynamic model loading & optional GUI
 
 - **Automatic RAM & GPU adaptation (with 6s interactive menu):**
-  - **< 2.5 GB RAM (ancient PCs, netbooks):** Recommends **SmolLM2-360M** (~271 MB size, ~400 MB RAM usage, avoids OOM killer) or **Qwen2.5-0.5B**.
-  - **2.5 – 7.5 GB RAM:** Defaults to **Llama-3.2-1B** (English) or **Qwen2.5-1.5B-Instruct** (Hungarian), with Gemma 3 1B, Gemma 2 2B, and Qwen Coder selectable.
-  - **$\ge$ 7.5 GB RAM / $\ge$ 4 GB VRAM:** Recommends **Llama-3.2-3B-Instruct** for maximum reasoning depth.
+  - **< 2.5 GB RAM (ancient PCs, netbooks):** Recommends **SmolLM2-360M** (~271 MB) or **Qwen2.5-0.5B** *(note: `run_ai.sh` / `run_ai.bat` enforce `--repeat-penalty 1.15 --repeat-last-n 128` to prevent infinite loop stalls on tiny 0.5B models)*.
+  - **2.5 – 7.5 GB RAM:** Defaults to **Llama-3.2-1B** (English) or **Gemma 2 2B / Gemma 3 1B** (Hungarian at >= 4.2 GB RAM), with Qwen Coder selectable.
+  - **$\ge$ 7.5 GB RAM / $\ge$ 4 GB VRAM:** Recommends **Llama-3.2-3B-Instruct** (or any custom 4B GGUF such as *Gemma-3-4B-it* / *Qwen3-4B*) for maximum reasoning & multilingual quality.
 - **GPU acceleration & 32-bit note:**
-  - Full GPU layer offloading (`-ngl 99`) when NVIDIA GPU has $\ge$ 4 GB VRAM.
+  - Full GPU layer offloading (`-ngl 99`) when NVIDIA/Vulkan GPU has $\ge$ 4 GB VRAM.
   - **32-bit (x86) & No-AVX limitation:** `ggml-org/llama.cpp` does not release prebuilt 32-bit (`i386`/`i686`) binaries for either Linux or Windows. To compile a standalone 32-bit or legacy 64-bit No-AVX binary from source (`bin/i686/llama-cli` or `bin/noavx/llama-cli`), see [BUILD_32BIT.md](BUILD_32BIT.md). On truly 32-bit-only CPUs, `triage.sh`, `triage.bat`, and `extract_keys.py` still run out of the box and persist reports to `saves/`.
-- **LM Studio (optional, closed-source freeware GUI):** Not required (`llama-cli` is 100% open-source), but if you want a graphical UI on Live Linux desktop or Windows, run `lmstudio/LM-Studio-x64.AppImage` (`https://lmstudio.ai`) and point its Models directory to the USB `models/` folder to share the open-weight `.gguf` files without duplication.
+- **LM Studio (optional, closed-source freeware GUI):** Not required (`llama-cli` is 100% open-source), but if you want a graphical UI on Live Linux desktop or Windows, run `lmstudio/LM-Studio-x64.AppImage` (`https://lmstudio.ai`). **Note:** LM Studio requires a **2-level `models/<publisher>/<repo>/*.gguf`** layout to detect models — `download_tools.sh` uses this structure automatically (and migrates older flat `.gguf` files cleanly!), so pointing LM Studio's *Models Directory* at `models/` detects every model with zero duplication.
 - **Bilingual interface:**
   - Startup language prompt: `[1] Magyar (HU) / [2] English (EN)` with a 5-second automatic timeout.
 

@@ -77,7 +77,7 @@ set_usb_base_dir() {
     fi
 }
 
-if [ ! -d "$MODELS_DIR" ] || ! ls "$MODELS_DIR"/*.gguf >/dev/null 2>&1; then
+if [ ! -d "$MODELS_DIR" ] || ! find "$MODELS_DIR" -maxdepth 3 -type f -name "*.gguf" 2>/dev/null | grep -q .; then
     if [ "$SELECTED_LANG" = "en" ]; then
         echo "[*] Searching for BM_SmallLM / SysAdmin_AI on mounted paths & Ventoy USB..."
     else
@@ -325,7 +325,7 @@ if [ "$TOTAL_RAM_MB" -lt 2500 ]; then
     fi
 elif [ "$TOTAL_RAM_MB" -ge 7500 ] || [ "$VRAM_MB" -ge 4000 ]; then
     for m in "${AVAILABLE_MODELS[@]}"; do
-        if echo "$m" | grep -iqE "3b"; then DEFAULT_MODEL="$m"; break; fi
+        if echo "$m" | grep -iqE "4b|3b"; then DEFAULT_MODEL="$m"; break; fi
     done
 fi
 
@@ -335,9 +335,22 @@ if [ -z "$DEFAULT_MODEL" ]; then
             if echo "$m" | grep -iqE "llama.*1b"; then DEFAULT_MODEL="$m"; break; fi
         done
     else
-        for m in "${AVAILABLE_MODELS[@]}"; do
-            if echo "$m" | grep -iqE "qwen.*1.5b-instruct" && ! echo "$m" | grep -iq "coder"; then DEFAULT_MODEL="$m"; break; fi
-        done
+        # HU: Magyar nyelven a Gemma 2 2B / Gemma 3 / Llama általában tisztább nyelvtant ad, mint az apró Qwen2.5-1.5B
+        if [ "$TOTAL_RAM_MB" -ge 4200 ]; then
+            for m in "${AVAILABLE_MODELS[@]}"; do
+                if echo "$m" | grep -iqE "gemma.*2b"; then DEFAULT_MODEL="$m"; break; fi
+            done
+        fi
+        if [ -z "$DEFAULT_MODEL" ]; then
+            for m in "${AVAILABLE_MODELS[@]}"; do
+                if echo "$m" | grep -iqE "gemma.*1b|llama.*1b"; then DEFAULT_MODEL="$m"; break; fi
+            done
+        fi
+        if [ -z "$DEFAULT_MODEL" ]; then
+            for m in "${AVAILABLE_MODELS[@]}"; do
+                if echo "$m" | grep -iqE "qwen.*1.5b-instruct" && ! echo "$m" | grep -iq "coder"; then DEFAULT_MODEL="$m"; break; fi
+            done
+        fi
     fi
 fi
 if [ -z "$DEFAULT_MODEL" ]; then
@@ -445,4 +458,6 @@ exec "$LLAMA_BIN" \
     -ngl "$GPU_OFFLOAD_LAYERS" \
     -cnv \
     --color \
-    --temp 0.2
+    --repeat-penalty 1.15 \
+    --repeat-last-n 128 \
+    --temp 0.35

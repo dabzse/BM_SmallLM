@@ -61,37 +61,49 @@ fi
 # - SmolLM2-360M-Instruct (~271 MB): Ultra-könnyű mikromodell 1-2 GB RAM-hoz / Ultra-light for 1-2 GB legacy PCs
 
 URL_QWEN_1_5B="https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf"
-FILE_QWEN_1_5B="$MODELS_DIR/qwen2.5-1.5b-instruct-q4_k_m.gguf"
+FILE_QWEN_1_5B="$MODELS_DIR/Qwen/Qwen2.5-1.5B-Instruct-GGUF/qwen2.5-1.5b-instruct-q4_k_m.gguf"
 
 URL_QWEN_CODER_1_5B="https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf"
-FILE_QWEN_CODER_1_5B="$MODELS_DIR/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf"
+FILE_QWEN_CODER_1_5B="$MODELS_DIR/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf"
 
 URL_LLAMA_1B="https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf"
-FILE_LLAMA_1B="$MODELS_DIR/llama-3.2-1b-instruct-q4_k_m.gguf"
+FILE_LLAMA_1B="$MODELS_DIR/bartowski/Llama-3.2-1B-Instruct-GGUF/llama-3.2-1b-instruct-q4_k_m.gguf"
 
 URL_LLAMA_3B="https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf"
-FILE_LLAMA_3B="$MODELS_DIR/llama-3.2-3b-instruct-q4_k_m.gguf"
+FILE_LLAMA_3B="$MODELS_DIR/bartowski/Llama-3.2-3B-Instruct-GGUF/llama-3.2-3b-instruct-q4_k_m.gguf"
 
 URL_GEMMA3_1B="https://huggingface.co/lmstudio-community/gemma-3-1b-it-GGUF/resolve/main/gemma-3-1b-it-Q4_K_M.gguf"
-FILE_GEMMA3_1B="$MODELS_DIR/gemma-3-1b-it-Q4_K_M.gguf"
+FILE_GEMMA3_1B="$MODELS_DIR/lmstudio-community/gemma-3-1b-it-GGUF/gemma-3-1b-it-Q4_K_M.gguf"
 
 URL_GEMMA2_2B="https://huggingface.co/bartowski/gemma-2-2b-it-GGUF/resolve/main/gemma-2-2b-it-Q4_K_M.gguf"
-FILE_GEMMA2_2B="$MODELS_DIR/gemma-2-2b-it-Q4_K_M.gguf"
+FILE_GEMMA2_2B="$MODELS_DIR/bartowski/gemma-2-2b-it-GGUF/gemma-2-2b-it-Q4_K_M.gguf"
 
 URL_QWEN_0_5B="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"
-FILE_QWEN_0_5B="$MODELS_DIR/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+FILE_QWEN_0_5B="$MODELS_DIR/Qwen/Qwen2.5-0.5B-Instruct-GGUF/qwen2.5-0.5b-instruct-q4_k_m.gguf"
 
 URL_SMOL_360M="https://huggingface.co/bartowski/SmolLM2-360M-Instruct-GGUF/resolve/main/SmolLM2-360M-Instruct-Q4_K_M.gguf"
-FILE_SMOL_360M="$MODELS_DIR/smollm2-360m-instruct-q4_k_m.gguf"
+FILE_SMOL_360M="$MODELS_DIR/bartowski/SmolLM2-360M-Instruct-GGUF/smollm2-360m-instruct-q4_k_m.gguf"
 
+# HU: LM Studio megköveteli a 2-szintes models/<publisher>/<repo>/<file>.gguf mappaszerkezetet!
+#     Ha egy régi letöltésből még laposan a models/-ban van a fájl, áthelyezzük oda automatikusan.
+# EN: LM Studio requires 2-level models/<publisher>/<repo>/<file>.gguf hierarchy; auto-migrate flat files.
 has_existing_model() {
     local target="$1"
     if [ -s "$target" ]; then
         return 0
     fi
     local match
-    match=$(find "$MODELS_DIR" -maxdepth 1 -type f -iname "$(basename "$target")" -size +0c 2>/dev/null | head -n 1 || true)
-    [ -n "$match" ]
+    match=$(find "$MODELS_DIR" -maxdepth 3 -type f -iname "$(basename "$target")" -size +0c 2>/dev/null | head -n 1 || true)
+    if [ -n "$match" ]; then
+        if [ "$match" != "$target" ] && [ "$(dirname "$match")" = "$MODELS_DIR" ]; then
+            mkdir -p "$(dirname "$target")"
+            if mv -f "$match" "$target" 2>/dev/null; then
+                echo "[*] Migrated for LM Studio compatibility: $(basename "$match") -> ${target#"$MODELS_DIR"/}"
+            fi
+        fi
+        return 0
+    fi
+    return 1
 }
 
 download_model() {
@@ -103,6 +115,7 @@ download_model() {
     else
         echo "[*] Downloading / Letöltés: $desc..."
         echo "    URL: $url"
+        mkdir -p "$(dirname "$target")"
         # HU: Letöltés .part fájlba, majd átnevezés - így a megszakadt
         #     letöltés nem hagy félkész, „érvényesnek” látszó fájlt.
         # EN: Download to .part then rename - an interrupted download never

@@ -72,15 +72,18 @@ Másold át ezt a teljes könyvtárat a Ventoy **1. (nagy adat-) partíciójára
     │   ├── llama-win-cpu/       <- Windows x64 CPU FOSS futtatható bináris (+ *.dll; 32-bit x86 nincs!)
     │   └── llama-win-vulkan/    <- Windows x64 Vulkan GPU gyorsított bináris (+ *.dll)
     ├── lmstudio/                <- [Opcionális / Zárt forráskódú freeware GUI] LM-Studio-x64.AppImage (a llama-cli 100% FOSS)
-    ├── models/                  <- Nyílt súlyú GGUF modellek (Fájlméret | futási RAM-igény | ajánlott gép RAM)
-    │   ├── qwen2.5-1.5b-instruct-q4_k_m.gguf        <- Általános rendszergazda, remek magyar nyelv (~986 MB | ~1.5 GB RAM | min. 4 GB)
-    │   ├── qwen2.5-coder-1.5b-instruct-q4_k_m.gguf  <- Parancs- és szkriptírás specialista (~986 MB | ~1.5 GB RAM | min. 4 GB)
-    │   ├── llama-3.2-1b-instruct-q4_k_m.gguf        <- Meta Llama 3.2 szupergyors modell (~770 MB | ~1.2 GB RAM | min. 2.5-4 GB)
-    │   ├── llama-3.2-3b-instruct-q4_k_m.gguf        <- Meta Llama 3.2 csúcskategóriás 3B (~2.02 GB | ~3.0 GB RAM | min. 8 GB / GPU)
-    │   ├── gemma-3-1b-it-Q4_K_M.gguf                <- Google Gemma 3 kompakt modell (~806 MB | ~1.3 GB RAM | min. 2.5-4 GB)
-    │   ├── gemma-2-2b-it-Q4_K_M.gguf                <- Google Gemma 2 2B modell (~1.63 GB | ~2.6 GB RAM | min. 4-6 GB)
-    │   ├── qwen2.5-0.5b-instruct-q4_k_m.gguf        <- Kompakt modell (~398 MB | ~650 MB RAM | 2-4 GB-os gépekhez)
-    │   └── smollm2-360m-instruct-q4_k_m.gguf        <- Ultra-könnyű mikromodell (~271 MB | ~400 MB RAM | 1-2 GB-os régi gépekhez)
+    ├── models/                  <- Nyílt GGUF modellek 2-szintes LM Studio mappaszerkezetben (<kiadó>/<repó>/*.gguf)
+    │   ├── Qwen/
+    │   │   ├── Qwen2.5-1.5B-Instruct-GGUF/qwen2.5-1.5b-instruct-q4_k_m.gguf        (~986 MB | ~1.5 GB RAM)
+    │   │   ├── Qwen2.5-Coder-1.5B-Instruct-GGUF/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf (~986 MB | ~1.5 GB RAM)
+    │   │   └── Qwen2.5-0.5B-Instruct-GGUF/qwen2.5-0.5b-instruct-q4_k_m.gguf        (~398 MB | ~650 MB RAM; mikromodell)
+    │   ├── bartowski/
+    │   │   ├── Llama-3.2-1B-Instruct-GGUF/llama-3.2-1b-instruct-q4_k_m.gguf        (~770 MB | ~1.2 GB RAM)
+    │   │   ├── Llama-3.2-3B-Instruct-GGUF/llama-3.2-3b-instruct-q4_k_m.gguf        (~2.02 GB | ~3.0 GB RAM)
+    │   │   ├── gemma-2-2b-it-GGUF/gemma-2-2b-it-Q4_K_M.gguf                        (~1.63 GB | ~2.6 GB RAM; jobb magyar!)
+    │   │   └── SmolLM2-360M-Instruct-GGUF/smollm2-360m-instruct-q4_k_m.gguf        (~271 MB | ~400 MB RAM; mikromodell)
+    │   └── lmstudio-community/
+    │       └── gemma-3-1b-it-GGUF/gemma-3-1b-it-Q4_K_M.gguf                        (~806 MB | ~1.3 GB RAM)
     ├── prompts/
     │   ├── sysadmin_system_hu.txt <- Magyar rendszergazda szabályok
     │   └── sysadmin_system_en.txt <- Angol rendszergazda szabályok
@@ -115,37 +118,37 @@ A legtöbb modern Linux disztribúció és mentőrendszer az elmúlt években te
 
 Az alábbi táblázat röviden összefoglalja a fenti mintában szereplő 32 bites, hibrid és cél-ISO-kat, valamint a régi/kevés RAM-os gépeken vagy rendszergazdai mentésben bevált eszközöket (túlnyomórészt 100% FOSS, az ettől eltérő licenc külön jelölve):
 
-| Disztribúció / eszköz                                       | Mire legjobb mentéshez / régi hardveren?                                                             |                       Kb. ISO-méret (32 / 64 bit)                        |
-| :---------------------------------------------------------- | :--------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------: |
-| **Memtest86+** (`GPLv2`, FOSS)                              | Nyílt forráskódú memória-/RAM-tesztelő *(vigyázat: a PassMark MemTest86 és a Parted Magic fizetős!)* |                              **< 1 – 5 MB**                              |
-| **SliTaz** (`Base` / `Core` / `Core-Firefox`)               | Extrém apró, teljes egészében RAM-ban futó grafikus 32 bites Linux (64–256 MB RAM)                   |                             **~18 – 135 MB**                             |
-| **TinyCorePure64** / **CorePlus**                           | Moduláris ultra-minimális mentők (`TinyCorePure64`: 64 bit, `CorePlus`: 32 bit + Wi-Fi/X)            |                         **~44 MB** / **~290 MB**                         |
-| **Super Grub2 Disk** (`2.06s4-multiarch`)                   | Sérült GRUB / bootloader alatti operációs rendszerek közvetlen elindítása                            |                             **~25 – 100 MB**                             |
-| **ShredOS** (`x86` / `x86_64`)                              | Aktív, nyílt forráskódú DBAN-utód biztonságos adatmegsemmisítéshez                                   |                            **~150 – 300 MB**                             |
-| **Slax** (32 bites Debian/Slackware)                        | Zsebméretű grafikus Fluxbox rendszer (~256–512 MB RAM)                                               |                            **~237 – 273 MB**                             |
-| **Clonezilla Live** (`3.2.0-5 i686` / `pae` / `amd64`)      | Teljes lemez- és partícióklónozás, képfájl-mentés                                                    |                   **~388–389 MB** *(64 bit: ~525 MB)*                    |
-| **Puppy Linux** (pl. `BookwormPup32` / régi)                | Villámgyors, RAM-ba töltődő asztali környezet 512 MB – 2 GB RAM-os gépekre                           |                            **~300 – 800 MB**                             |
-| **ReactOS** (`LiveCD` / `BootCD`, `x86` FOSS `GPL`)         | 100% nyílt forráskódú Windows-kompatibilis 32 bites környezet gyenge/régi gépekhez                   |                    **~78 – 160 MB** *(ISO/ZIP)*                          |
-| **Hiren's BootCD (pre-PE `7.0` / `8.5` – `15.2`)** *(zárt)* | Mini Windows 98/XP + DOS eszközök régi, 32 bites/kevés RAM-os gépekre (ahol a PE x64 már nem fut)    |                        **~100 – 592 MB** *(v15.2)*                       |
-| **Porteus** (`5.01`, `i586` / `x86_64`)                     | Ultragyors Slackware-alapú moduláris RAM-OS, több asztali felülettel                                 |                    **~520–605 MB** / **~510–617 MB**                     |
-| **GParted Live** (`1.6.0-10 i686` / `pae` / `amd64`)        | Grafikus partíciószerkesztő és fájlrendszer-javító                                                   |                     **~525 MB** *(64 bit: ~720 MB)*                      |
-| **Finnix** (`250+` / régi `109`)                            | Kompakt Debian CLI rendszergazdai Live CD hibakereséshez                                             |              **~528 MiB** *(64 bit)* / *(<200 MiB régi 32)*              |
-| **IPFire** (`x86_64`) *(tűzfal/router telepítő)*            | Hardened 100% FOSS tűzfal-/átjáró-disztribúció, ha helyszíni routert kell újratelepíteni             |                          **~557 MB** *(64 bit)*                          |
-| **Q4OS (Trinity)** (`i386` / `amd64`)                       | Klasszikus, kevés RAM-ot igénylő Debian + Trinity asztal (32 és 64 bit)                              |                         **~314 – 703 MB** *(CD)*                         |
-| **Rescuezilla** (`v1.0.6` 32 bit / modern 64 bit)           | Grafikus Clonezilla-alternatíva (`v1.0.6` az utolsó 32 bites kiadás)                                 |                   **~667 MB** *(64 bit: ~1.0–1.7 GB)*                    |
-| **Redo Rescue** (`4.0.0`, `amd64`)                          | Egyszerű, kattintgatós grafikus Debian lemezmentő és helyreállító                                    |                          **~726 MB** *(64 bit)*                          |
-| **CrunchBang** (`#! 11`) / **BunsenLabs** / **#!++**        | Gyors Debian + Openbox (`Boron i386` az utolsó 32 bites; `Carbon amd64` a modern)                    | **~771 MB** (`#!`) / **~1.25 GB** (`Boron`) / **~2.1–2.3 GB** (`Carbon`) |
-| **SystemRescue** (`9.03 i686` / modern `amd64`)             | Teljes értékű parancssoros/grafikus Linux mentősvájcibicska                                          |                     **~795 MB** *(64 bit: ~1.4 GB)*                      |
-| **Ultimate Boot CD** (`ubcd539.iso`) *(Freeware / vegyes)*  | DOS/Linux hardvertesztelő csomag — FOSS alap, de zárt gyártói HDD/BIOS eszközöket is tartalmaz       |                               **~842 MB**                                |
-| **Grml** (`2024.02 i686` / modern `amd64`)                  | Professzionális Zsh/CLI sysadmin Live (RAID, LVM, ZFS, `ddrescue`, SSH)                              |           **~458–859 MB** *(32 bit)* / **~583–996 MB** *(64)*            |
-| **Alpine Linux** (`Standard` / `Extended`, `x86` / `64`)    | Könnyű musl/BusyBox alapú Live; az *Extended* csomagban offline mentőeszközök is vannak              |          **~240–268 MB** *(Std)* / **~953 MB–1.11 GB** *(Ext)*           |
-| **antiX** (32 bites `Core` / `Base` / `Full`)               | Systemd-mentes, kifejezetten 256 MB–1 GB RAM-os régi PC-kre készült Debian                           |               **~660 MB** (`Core`) – **~2.2 GB** (`Full`)                |
-| **SparkyLinux Rescue** (`i686` legacy / `amd64`)            | Debian + Openbox Live grafikus és konzolos javítóeszközökkel                                         |           **~1.2–1.3 GB** *(32 bit)* / **~1.5–2.1 GB** *(64)*            |
-| **MX Linux** (32 bites Xfce/Fluxbox)                        | Stabil, jól felszerelt 32 bites asztali és Live USB mentőeszköz-csomag                               |                            **~1.4 – 2.1 GB**                             |
-| **Knoppix** (`9.1 CD` / `9.1–9.3 DVD`, **hibrid 32+64**)    | A klasszikus Debian „svájcibicska” — egyetlen ISO 32 és 64 bites gépeken is elindul!                 |             **~668 MiB** (`CD`) / **~4.4 – 4.6 GiB** (`DVD`)             |
-| **Linux Mint 19.3** (32 bit) / **LMDE 6** (32 bit)          | Teljes értékű, ismerős asztali környezet az utolsó 32 bites Mint kiadásokkal                         |                      **~2.0–2.1 GB** / **~2.6 GB**                       |
-| **Debian Live 11.11** (`i386`)                              | Az utolsó Debian 11 32 bites Live asztali kiadások *(standard ~957 MB)*                              |                     **~2.4 – 2.7 GB** *(+ ~957 MB)*                      |
-| **Mabox Linux** (`x86_64`)                                  | Villámgyors, jól testreszabott Manjaro-alapú Openbox asztal modern 64 bites gépekre                  |                       **~2.7 – 3.6 GB** *(64 bit)*                       |
+| Disztribúció / eszköz                                       | Mire legjobb mentéshez / régi hardveren?                                                                       |                       Kb. ISO-méret (32 / 64 bit)                        |
+| :---------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------: |
+| **Memtest86+** (`GPLv2`, 100% FOSS)                         | Nyílt forráskódú RAM-tesztelő (BIOS+UEFI) *(a PassMark MemTest86 Free zárt/UEFI-only, a Parted Magic fizetős)* |                              **< 1 – 5 MB**                              |
+| **SliTaz** (`Base` / `Core` / `Core-Firefox`)               | Extrém apró, teljes egészében RAM-ban futó grafikus 32 bites Linux (64–256 MB RAM)                             |                             **~18 – 135 MB**                             |
+| **TinyCorePure64** / **CorePlus**                           | Moduláris ultra-minimális mentők (`TinyCorePure64`: 64 bit, `CorePlus`: 32 bit + Wi-Fi/X)                      |                         **~44 MB** / **~290 MB**                         |
+| **Super Grub2 Disk** (`2.06s4-multiarch`)                   | Sérült GRUB / bootloader alatti operációs rendszerek közvetlen elindítása                                      |                             **~25 – 100 MB**                             |
+| **ShredOS** (`x86` / `x86_64`)                              | Aktív, nyílt forráskódú DBAN-utód biztonságos adatmegsemmisítéshez                                             |                            **~150 – 300 MB**                             |
+| **Slax** (32 bites Debian/Slackware)                        | Zsebméretű grafikus Fluxbox rendszer (~256–512 MB RAM)                                                         |                            **~237 – 273 MB**                             |
+| **Clonezilla Live** (`3.2.0-5 i686` / `pae` / `amd64`)      | Teljes lemez- és partícióklónozás, képfájl-mentés                                                              |                   **~388–389 MB** *(64 bit: ~525 MB)*                    |
+| **Puppy Linux** (pl. `BookwormPup32` / régi)                | Villámgyors, RAM-ba töltődő asztali környezet 512 MB – 2 GB RAM-os gépekre                                     |                            **~300 – 800 MB**                             |
+| **ReactOS** (`LiveCD` / `BootCD`, `x86` FOSS `GPL`)         | 100% nyílt forráskódú Windows-kompatibilis 32 bites környezet gyenge/régi gépekhez                             |                       **~78 – 160 MB** *(ISO/ZIP)*                       |
+| **Hiren's BootCD (pre-PE `7.0` / `8.5` – `15.2`)** *(zárt)* | Mini Windows 98/XP + DOS eszközök régi, 32 bites/kevés RAM-os gépekre (ahol a PE x64 már nem fut)              |                       **~100 – 592 MB** *(v15.2)*                        |
+| **Porteus** (`5.01`, `i586` / `x86_64`)                     | Ultragyors Slackware-alapú moduláris RAM-OS, több asztali felülettel                                           |                    **~520–605 MB** / **~510–617 MB**                     |
+| **GParted Live** (`1.6.0-10 i686` / `pae` / `amd64`)        | Grafikus partíciószerkesztő és fájlrendszer-javító                                                             |                     **~525 MB** *(64 bit: ~720 MB)*                      |
+| **Finnix** (`250+` / régi `109`)                            | Kompakt Debian CLI rendszergazdai Live CD hibakereséshez                                                       |              **~528 MiB** *(64 bit)* / *(<200 MiB régi 32)*              |
+| **IPFire** (`x86_64`) *(tűzfal/router telepítő)*            | Hardened 100% FOSS tűzfal-/átjáró-disztribúció, ha helyszíni routert kell újratelepíteni                       |                          **~557 MB** *(64 bit)*                          |
+| **Q4OS (Trinity)** (`i386` / `amd64`)                       | Klasszikus, kevés RAM-ot igénylő Debian + Trinity asztal (32 és 64 bit)                                        |                         **~314 – 703 MB** *(CD)*                         |
+| **Rescuezilla** (`v1.0.6` 32 bit / modern 64 bit)           | Grafikus Clonezilla-alternatíva (`v1.0.6` az utolsó 32 bites kiadás)                                           |                   **~667 MB** *(64 bit: ~1.0–1.7 GB)*                    |
+| **Redo Rescue** (`4.0.0`, `amd64`)                          | Egyszerű, kattintgatós grafikus Debian lemezmentő és helyreállító                                              |                          **~726 MB** *(64 bit)*                          |
+| **CrunchBang** (`#! 11`) / **BunsenLabs** / **#!++**        | Gyors Debian + Openbox (`Boron i386` az utolsó 32 bites; `Carbon amd64` a modern)                              | **~771 MB** (`#!`) / **~1.25 GB** (`Boron`) / **~2.1–2.3 GB** (`Carbon`) |
+| **SystemRescue** (`9.03 i686` / modern `amd64`)             | Teljes értékű parancssoros/grafikus Linux mentősvájcibicska                                                    |                     **~795 MB** *(64 bit: ~1.4 GB)*                      |
+| **Ultimate Boot CD** (`ubcd539.iso`) *(Freeware / vegyes)*  | DOS/Linux hardvertesztelő csomag — FOSS alap, de zárt gyártói HDD/BIOS eszközöket is tartalmaz                 |                               **~842 MB**                                |
+| **Grml** (`2024.02 i686` / modern `amd64`)                  | Professzionális Zsh/CLI sysadmin Live (RAID, LVM, ZFS, `ddrescue`, SSH)                                        |           **~458–859 MB** *(32 bit)* / **~583–996 MB** *(64)*            |
+| **Alpine Linux** (`Standard` / `Extended`, `x86` / `64`)    | Könnyű musl/BusyBox alapú Live; az *Extended* csomagban offline mentőeszközök is vannak                        |          **~240–268 MB** *(Std)* / **~953 MB–1.11 GB** *(Ext)*           |
+| **antiX** (32 bites `Core` / `Base` / `Full`)               | Systemd-mentes, kifejezetten 256 MB–1 GB RAM-os régi PC-kre készült Debian                                     |               **~660 MB** (`Core`) – **~2.2 GB** (`Full`)                |
+| **SparkyLinux Rescue** (`i686` legacy / `amd64`)            | Debian + Openbox Live grafikus és konzolos javítóeszközökkel                                                   |           **~1.2–1.3 GB** *(32 bit)* / **~1.5–2.1 GB** *(64)*            |
+| **MX Linux** (32 bites Xfce/Fluxbox)                        | Stabil, jól felszerelt 32 bites asztali és Live USB mentőeszköz-csomag                                         |                            **~1.4 – 2.1 GB**                             |
+| **Knoppix** (`9.1 CD` / `9.1–9.3 DVD`, **hibrid 32+64**)    | A klasszikus Debian „svájcibicska” — egyetlen ISO 32 és 64 bites gépeken is elindul!                           |             **~668 MiB** (`CD`) / **~4.4 – 4.6 GiB** (`DVD`)             |
+| **Linux Mint 19.3** (32 bit) / **LMDE 6** (32 bit)          | Teljes értékű, ismerős asztali környezet az utolsó 32 bites Mint kiadásokkal                                   |                      **~2.0–2.1 GB** / **~2.6 GB**                       |
+| **Debian Live 11.11** (`i386`)                              | Az utolsó Debian 11 32 bites Live asztali kiadások *(standard ~957 MB)*                                        |                     **~2.4 – 2.7 GB** *(+ ~957 MB)*                      |
+| **Mabox Linux** (`x86_64`)                                  | Villámgyors, jól testreszabott Manjaro-alapú Openbox asztal modern 64 bites gépekre                            |                       **~2.7 – 3.6 GB** *(64 bit)*                       |
 
 > [!TIP]
 > **Hol találhatók megbízhatóan régi / megszűnt Linux verziók?**
@@ -199,13 +202,13 @@ A fájl elején egy letisztult, **kétnyelvű (HU/EN) Szerviz adatlap** találha
 ## 5. Dinamikus modellbetöltés, nyelvek és opcionális GUI
 
 - **Hardverhez igazított modellválasztás (6 mp-es interaktív menüvel):**
-  - **< 2.5 GB RAM (öreg gépek, netbookok):** Automatikusan a **SmolLM2-360M** vagy **Qwen2.5-0.5B** modellt ajánlja (kizárja az OOM lefagyást).
-  - **2.5 – 7.5 GB RAM:** Magyar nyelven a **Qwen2.5-1.5B-Instruct**, angolul a **Llama-3.2-1B** az alapértelmezett ajánlás (vagy választható a Qwen Coder, Gemma 3 1B, Gemma 2 2B).
-  - **>= 7.5 GB RAM / >= 4 GB VRAM:** Automatikusan a nagyobb **3B** (`Llama-3.2-3B-Instruct`) modellt ajánlja.
+  - **< 2.5 GB RAM (öreg gépek, netbookok):** Automatikusan a **SmolLM2-360M** vagy **Qwen2.5-0.5B** vészhelyzeti mikromodellt ajánlja *(megjegyzés: 0.5B–1.5B méretben a magyar nyelvtan gyengébb — ezen a szinten célszerűbb angolul vagy rövid parancsokra kérdezni; a `run_ai.sh` / `run_ai.bat` `--repeat-penalty 1.15`-tel akadályozza meg a beragadást)*.
+  - **2.5 – 7.5 GB RAM:** Magyar nyelven 4.2+ GB RAM-nál a **Gemma 2 2B**, alatta a **Gemma 3 1B / Llama 3.2 1B** az alapértelmezett ajánlás (vagy választható a Qwen Coder / Qwen 1.5B).
+  - **>= 7.5 GB RAM / >= 4 GB VRAM:** Automatikusan a nagyobb **3B / 4B** (`Llama-3.2-3B-Instruct`, vagy tetszőleges bemásolt 4B-s GGUF, pl. *Gemma-3-4B-it* / *Qwen3-4B*) modellt ajánlja — ez adja a legtisztább magyar válaszokat!
 - **GPU gyorsítás és régi CPU-k:**
   - **Ha van erős GPU (>= 4GB VRAM):** Teljes GPU gyorsítás (`-ngl 99`).
   - **32 bites (x86) és No-AVX korlátozás:** A `ggml-org/llama.cpp` hivatalosan nem ad ki előrefordított 32 bites (`i386`/`i686`) Linux vagy Windows binárisokat. Ha 32 bites Linuxon vagy AVX nélküli 64 bites CPU-n (pl. Core 2 Duo) is AI-t szeretnél futtatni, lásd a [BUILD_32BIT.md](BUILD_32BIT.md) fordítási útmutatót (`bin/i686/llama-cli`, `bin/noavx/llama-cli`)! Valódi 32 bites CPU-n a `triage.sh` / `triage.bat` és az `extract_keys.py` természetesen fordítás nélkül is tökéletesen lefut és ment a `saves/`-be.
-- **LM Studio (opcionális, zárt forráskódú freeware GUI):** Nem kötelező (a `llama-cli` 100%-ban nyílt forráskódú), de ha grafikus felületet szeretnél Linux asztalon vagy Windowson, indítható az `lmstudio/` mappából (`https://lmstudio.ai`), és a *Models* mappát a pendrive `models/` könyvtárára állítva dupla helyfoglalás nélkül használja a nyílt GGUF modelleket.
+- **LM Studio (opcionális, zárt forráskódú freeware GUI):** Nem kötelező (a `llama-cli` 100%-ban nyílt forráskódú), de ha grafikus felületet szeretnél Linux asztalon vagy Windowson, indítható az `lmstudio/` mappából (`https://lmstudio.ai`). **Fontos:** az LM Studio **csak 2-szintes (`models/<kiadó>/<repó>/*.gguf`)** mappából látja a modelleket — a `download_tools.sh` eleve így tölti le (és a régi lapos `.gguf`-okat is automatikusan átteszi ide!), így elég az LM Studio *Models Directory* útvonalát a pendrive `models/` mappájára állítani!
 - **S.M.A.R.T. és fájlrendszer mélyvizsgálat:**
   - Attribútum 05 (`Reallocated_Sector_Ct`) és 197 (`Current_Pending_Sector`) automatikus piros riasztás.
   - Lemezfoglaltság (>=95% telítettség) figyelmeztetés `tune2fs -m 1` tanáccsal.

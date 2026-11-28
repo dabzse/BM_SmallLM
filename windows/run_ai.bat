@@ -143,57 +143,63 @@ if %TOTAL_RAM_MB% LSS 2500 (
     echo [*] Low RAM ^(<2.5 GB^): context window optimized to 2048 tokens, selecting micro-model.
 )
 
-:: 4. Modell kiválasztása RAM-hoz igazítva / RAM-aware model selection
+:: 4. Modell kiválasztása RAM-hoz igazítva / RAM-aware recursive search (LM Studio kompatibilis almappákban is!)
 set SELECTED_MODEL=
 if "%LOW_RAM%"=="1" (
-    for %%F in ("%MODELS_DIR%\*360M*.gguf") do (
+    for /r "%MODELS_DIR%" %%F in (*360m*.gguf) do (
         set SELECTED_MODEL=%%F
         goto :FoundModel
     )
-    for %%F in ("%MODELS_DIR%\*0.5B*.gguf") do (
+    for /r "%MODELS_DIR%" %%F in (*0.5b*.gguf) do (
         set SELECTED_MODEL=%%F
         goto :FoundModel
     )
 )
 if %TOTAL_RAM_MB% GEQ 7500 (
-    for %%F in ("%MODELS_DIR%\*llama*3b*.gguf") do (
+    for /r "%MODELS_DIR%" %%F in (*4b*.gguf *3b*.gguf) do (
         set SELECTED_MODEL=%%F
         goto :FoundModel
     )
 )
 if "%GPU_LAYERS%"=="99" (
-    for %%F in ("%MODELS_DIR%\*llama*3b*.gguf") do (
+    for /r "%MODELS_DIR%" %%F in (*4b*.gguf *3b*.gguf) do (
         set SELECTED_MODEL=%%F
         goto :FoundModel
     )
 )
 if "%SELECTED_LANG%"=="en" (
-    for %%F in ("%MODELS_DIR%\*llama*1b*.gguf") do (
+    for /r "%MODELS_DIR%" %%F in (*llama*1b*.gguf) do (
         set SELECTED_MODEL=%%F
         goto :FoundModel
     )
 )
-for %%F in ("%MODELS_DIR%\*qwen*1.5b-instruct*.gguf") do (
+if "%SELECTED_LANG%"=="hu" if %TOTAL_RAM_MB% GEQ 4200 (
+    for /r "%MODELS_DIR%" %%F in (*gemma*2b*.gguf) do (
+        set SELECTED_MODEL=%%F
+        goto :FoundModel
+    )
+)
+for /r "%MODELS_DIR%" %%F in (*gemma*1b*.gguf *llama*1b*.gguf) do (
     set SELECTED_MODEL=%%F
     goto :FoundModel
 )
-for %%F in ("%MODELS_DIR%\*llama*1b*.gguf") do (
+for /r "%MODELS_DIR%" %%F in (*qwen*1.5b-instruct*.gguf) do (
     set SELECTED_MODEL=%%F
     goto :FoundModel
 )
-for %%F in ("%MODELS_DIR%\*1.5B*.gguf") do (
+for /r "%MODELS_DIR%" %%F in (*1.5b*.gguf) do (
     set SELECTED_MODEL=%%F
     goto :FoundModel
 )
-for %%F in ("%MODELS_DIR%\*0.5B*.gguf") do (
+for /r "%MODELS_DIR%" %%F in (*0.5b*.gguf) do (
     set SELECTED_MODEL=%%F
     goto :FoundModel
 )
-for %%F in ("%MODELS_DIR%\*360M*.gguf") do (
+for /r "%MODELS_DIR%" %%F in (*360m*.gguf) do (
     set SELECTED_MODEL=%%F
     goto :FoundModel
 )
-for %%F in ("%MODELS_DIR%\*.gguf") do (
+for /r "%MODELS_DIR%" %%F in (*.gguf) do (
     set SELECTED_MODEL=%%F
     goto :FoundModel
 )
@@ -237,5 +243,7 @@ if "%SELECTED_LANG%"=="en" (
 echo ==========================================================
 
 pushd "%LLAMA_BIN_DIR%"
-"%LLAMA_EXE%" -m "%SELECTED_MODEL%" --system-prompt-file "%INIT_PROMPT%" -c %CTX_SIZE% -ngl %GPU_LAYERS% -cnv --temp 0.2
+pushd "%LLAMA_BIN_DIR%"
+"%LLAMA_EXE%" -m "%SELECTED_MODEL%" --system-prompt-file "%INIT_PROMPT%" -c %CTX_SIZE% -ngl %GPU_LAYERS% -cnv --repeat-penalty 1.15 --repeat-last-n 128 --temp 0.35
+popd
 popd
