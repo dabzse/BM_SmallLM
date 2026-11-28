@@ -40,6 +40,11 @@ mkdir -p /tmp/bm_bin
 cp /mnt/usb/BM_SmallLM/bin/llama-tux-cpu/* /tmp/bm_bin/
 chmod +x /tmp/bm_bin/llama-cli
 LD_LIBRARY_PATH=/tmp/bm_bin /tmp/bm_bin/llama-cli --version
+
+# 3. Ha Linux .tar.gz csomagot / szimbolikus linket tartalmazó mappát másolnál exFAT/FAT32 pendrive-ra:
+# (Az exFAT nem támogat symlinket -> bontsd ki /tmp-be, majd 'cp -fL' vagy 'cp -rL' oldja fel valódi fájllá!)
+mkdir -p /tmp/ex && tar -xzf llama-b*-bin-ubuntu-x64.tar.gz -C /tmp/ex
+cp -fL /tmp/ex/*/llama-cli /tmp/ex/*/*.so* /mnt/usb/BM_SmallLM/bin/llama-tux-cpu/ 2>/dev/null || cp -rL /tmp/ex/*/* /mnt/usb/BM_SmallLM/bin/llama-tux-cpu/
 ```
 
 #### D) Ha NTFS-ről törölni / ráírni szeretnél, de `ro` (csak olvasható) módban van
@@ -253,6 +258,11 @@ mkdir -p /tmp/bm_bin
 cp /mnt/usb/BM_SmallLM/bin/llama-tux-cpu/* /tmp/bm_bin/
 chmod +x /tmp/bm_bin/llama-cli
 LD_LIBRARY_PATH=/tmp/bm_bin /tmp/bm_bin/llama-cli --version
+
+# Option 3: Extracting/copying Linux llama-tux-* (.tar.gz / symlinks) onto an exFAT/FAT32 USB drive:
+# (exFAT does not support symlinks -> extract to /tmp first, then dereference symlinks via 'cp -fL' / 'cp -rL'!)
+mkdir -p /tmp/ex && tar -xzf llama-b*-bin-ubuntu-x64.tar.gz -C /tmp/ex
+cp -fL /tmp/ex/*/llama-cli /tmp/ex/*/*.so* /mnt/usb/BM_SmallLM/bin/llama-tux-cpu/ 2>/dev/null || cp -rL /tmp/ex/*/* /mnt/usb/BM_SmallLM/bin/llama-tux-cpu/
 ```
 
 #### D) Allow deleting / writing on NTFS mounted `ro` (read-only)

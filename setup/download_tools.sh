@@ -456,10 +456,10 @@ install_linux_variant() {
     fi
 
     local found_cli
-    found_cli=$(find "$ex_dir" -type f -name "llama-cli" | head -n 1 || true)
+    found_cli=$(find "$ex_dir" \( -type f -o -type l \) -name "llama-cli" | head -n 1 || true)
     if [ -n "$found_cli" ]; then
-        cp -f "$found_cli" "$target_dir/llama-cli"
-        chmod +x "$target_dir/llama-cli"
+        cp -fL "$found_cli" "$target_dir/llama-cli"
+        chmod +x "$target_dir/llama-cli" 2>/dev/null || true
         # HU: Összes .so* függőség másolása -L kapcsolóval (exFAT/NTFS kompatibilis, elkülönítve!)
         # EN: Copy companion .so* libs cleanly into isolated subdir (dereferenced for exFAT/NTFS)
         find "$ex_dir" \( -type f -o -type l \) -name "*.so*" -exec cp -fL {} "$target_dir/" \; 2>/dev/null || true
