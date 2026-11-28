@@ -1,0 +1,16 @@
+.mypy_cache/
+.ruff_cache/
+__pycache__/
+
+bin/**
+!bin/**/
+!bin/**/.gitkeep
+
+models/*
+!models/.gitkeep
+
+lmstudio/*
+!lmstudio/.gitkeep
+
+saves/*
+!saves/.gitkeep

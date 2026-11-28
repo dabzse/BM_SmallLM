@@ -1,0 +1,448 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# BM_SmallLM :: SysAdmin Rescue + offline AI Assistant - Bővített Linux Indító Script
+# BM_SmallLM :: SysAdmin Rescue + offline AI Assistant - Advanced Linux Launcher Script
+#
+# HU: Automata pendrive-keresés (RW módban), saves/datetime.txt kezelés és intelligens modellindítás
+# EN: Automated USB discovery (RW mode), persistent saves/datetime.txt handling, and intelligent LLM startup
+# ==============================================================================
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BASE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+BIN_DIR="$BASE_DIR/bin"
+MODELS_DIR="$BASE_DIR/models"
+PROMPTS_DIR="$BASE_DIR/prompts"
+SAVES_DIR="$BASE_DIR/saves"
+mkdir -p "$SAVES_DIR" 2>/dev/null || true
+
+TRIAGE_SCRIPT="$SCRIPT_DIR/triage.sh"
+TRIAGE_OUT="/tmp/sysadmin_triage.txt"
+
+# HU: 0. Nyelvválasztás / EN: 0. Language selection
+SELECTED_LANG="hu"
+if [ -t 0 ]; then
+    echo "=========================================================="
+    echo "  Válasszon nyelvet / Choose a language:"
+    echo "  [1] Magyar (Hungarian) [Alapértelmezett / Default in 5s]"
+    echo "  [2] English"
+    echo "=========================================================="
+    read -t 5 -r -p "Választás / Choice (1/2, default: 1): " USER_LANG || USER_LANG="1"
+    if [ "$USER_LANG" = "2" ] || [ "$USER_LANG" = "en" ] || [ "$USER_LANG" = "EN" ]; then
+        SELECTED_LANG="en"
+    else
+        SELECTED_LANG="hu"
+    fi
+fi
+
+if [ "$SELECTED_LANG" = "en" ]; then
+    echo "[+] Language selected: English"
+    SYSTEM_PROMPT_FILE="$PROMPTS_DIR/sysadmin_system_en.txt"
+else
+    echo "[+] Kiválasztott nyelv: Magyar"
+    SYSTEM_PROMPT_FILE="$PROMPTS_DIR/sysadmin_system_hu.txt"
+fi
+
+if [ ! -f "$SYSTEM_PROMPT_FILE" ]; then
+    SYSTEM_PROMPT_FILE=$(find "$PROMPTS_DIR" -type f -name "sysadmin_system*.txt" | head -n 1 || echo "")
+fi
+
+echo "=========================================================="
+if [ "$SELECTED_LANG" = "en" ]; then
+    echo "   BM_SmallLM :: SysAdmin Rescue + offline AI Assistant  "
+else
+    echo "   BM_SmallLM :: SysAdmin Rescue + offline AI Assistant  "
+fi
+echo "=========================================================="
+
+# 1. Biztonságos, Ventoy-kompatibilis pendrive keresés és RW csatolás
+# EN: 1. Safe, Ventoy-aware USB discovery and read-write mount handling
+set_usb_base_dir() {
+    local found="$1"
+    BASE_DIR="$found"
+    BIN_DIR="$BASE_DIR/bin"
+    MODELS_DIR="$BASE_DIR/models"
+    PROMPTS_DIR="$BASE_DIR/prompts"
+    SAVES_DIR="$BASE_DIR/saves"
+    mkdir -p "$SAVES_DIR" 2>/dev/null || true
+    if [ "$SELECTED_LANG" = "en" ]; then
+        SYSTEM_PROMPT_FILE="$PROMPTS_DIR/sysadmin_system_en.txt"
+    else
+        SYSTEM_PROMPT_FILE="$PROMPTS_DIR/sysadmin_system_hu.txt"
+    fi
+    if [ ! -f "$SYSTEM_PROMPT_FILE" ]; then
+        SYSTEM_PROMPT_FILE=$(find "$PROMPTS_DIR" -maxdepth 1 -type f -name "sysadmin_system*.txt" 2>/dev/null | head -n 1 || true)
+    fi
+}
+
+if [ ! -d "$MODELS_DIR" ] || ! ls "$MODELS_DIR"/*.gguf >/dev/null 2>&1; then
+    if [ "$SELECTED_LANG" = "en" ]; then
+        echo "[*] Searching for BM_SmallLM / SysAdmin_AI on mounted paths & Ventoy USB..."
+    else
+        echo "[*] Keresem a BM_SmallLM / SysAdmin_AI mappát a csatolt helyeken és Ventoy USB-n..."
+    fi
+
+    FOUND_PATH=""
+    # A) Már felcsatolt Live / Ventoy útvonalak (mountolás nélkül, biztonságosan)
+    for mp in /mnt /media /run/media /run/archiso /run/initramfs /lib/live/mount /livemnt /ventoy; do
+        [ -d "$mp" ] || continue
+        CAND=$(find "$mp" -maxdepth 3 -type d \( -name "BM_SmallLM" -o -name "SysAdmin_AI" \) 2>/dev/null | head -n 1 || true)
+        if [ -n "$CAND" ] && [ -d "$CAND/models" ] && [ -d "$CAND/prompts" ]; then
+            FOUND_PATH="$CAND"
+            echo "[+] Megtalálva (csatolt) / Found mounted: $FOUND_PATH"
+            MNT_ROOT=$(df -P "$FOUND_PATH" 2>/dev/null | awk 'NR==2{print $6}' || true)
+            [ -n "$MNT_ROOT" ] && mount -o remount,rw "$MNT_ROOT" 2>/dev/null || true
+            set_usb_base_dir "$FOUND_PATH"
+            break
+        fi
+    done
+
+    # B) Ventoy device-mapper (/dev/mapper/VentoyPart, /dev/dm-*) és CSAK USB/cserélhető partíciók
+    # EN: Probe Ventoy mapper nodes and USB/removable partitions only (never internal HDD/NVMe!)
+    if [ -z "$FOUND_PATH" ]; then
+        USB_DEVS=()
+        for d in /dev/mapper/*Ventoy* /dev/dm-*; do
+            [ -b "$d" ] && USB_DEVS+=("$d")
+        done
+        if command -v lsblk >/dev/null 2>&1; then
+            while IFS= read -r disk_name; do
+                [ -n "$disk_name" ] || continue
+                while IFS= read -r part_path; do
+                    [ -n "$part_path" ] && [ -b "$part_path" ] && USB_DEVS+=("$part_path")
+                done < <(lsblk -P -p -o NAME,TYPE "/dev/$disk_name" 2>/dev/null | grep 'TYPE="part"' | sed -n 's/.*NAME="\([^"]*\)".*/\1/p' || true)
+            done < <(lsblk -P -o NAME,TRAN,RM,TYPE 2>/dev/null | grep 'TYPE="disk"' | grep -E 'TRAN="usb"|RM="1"' | sed -n 's/.*NAME="\([^"]*\)".*/\1/p' || true)
+        fi
+
+        if [ "${#USB_DEVS[@]}" -gt 0 ]; then
+            mkdir -p /mnt/sysadmin_usb 2>/dev/null || true
+            for dev in "${USB_DEVS[@]}"; do
+                if mount -o ro "$dev" /mnt/sysadmin_usb 2>/dev/null; then
+                    CAND=$(find /mnt/sysadmin_usb -maxdepth 2 -type d \( -name "BM_SmallLM" -o -name "SysAdmin_AI" \) 2>/dev/null | head -n 1 || true)
+                    if [ -n "$CAND" ] && [ -d "$CAND/models" ] && [ -d "$CAND/prompts" ]; then
+                        echo "[+] Pendrive / Ventoy: $dev -> $CAND"
+                        mount -o remount,rw /mnt/sysadmin_usb 2>/dev/null || true
+                        set_usb_base_dir "$CAND"
+                        FOUND_PATH="$CAND"
+                        break
+                    fi
+                    umount /mnt/sysadmin_usb 2>/dev/null || true
+                fi
+            done
+        fi
+    fi
+else
+    # HU: Ha már a pendrive-ról indult, próbáljuk meg biztosítani az RW módot / EN: Ensure RW on current mount
+    MNT_ROOT=$(df -P "$BASE_DIR" 2>/dev/null | awk 'NR==2{print $6}' || true)
+    [ -n "$MNT_ROOT" ] && mount -o remount,rw "$MNT_ROOT" 2>/dev/null || true
+fi
+
+# 2. Diagnosztika / Korábbi mentés ellenőrzése (még az AI előtt, 32-biten is!)
+# EN: 2. Machine diagnostics / cached report (runs first, even on 32-bit without llama-cli)
+LATEST_SAVE="$SAVES_DIR/latest.txt"
+RUN_FRESH_TRIAGE=1
+if [ -f "$LATEST_SAVE" ]; then
+    echo ""
+    echo "----------------------------------------------------------"
+    if [ "$SELECTED_LANG" = "en" ]; then
+        echo "[?] Found a cached triage report in saves/:"
+        echo "    $LATEST_SAVE"
+        echo "    [1] Load cached report immediately (Fast start) [Enter]"
+        echo "    [2] Run fresh machine diagnostics & create new saves/datetime.txt"
+        read -t 5 -r -p "Choice (1/2, default: 1): " USER_CHOICE || USER_CHOICE="1"
+    else
+        echo "[?] Találtam egy korábbi mentést a 'saves/' mappában:"
+        echo "    $LATEST_SAVE"
+        echo "    [1] Korábbi adatlap betöltése azonnal (Gyors indítás) [Enter]"
+        echo "    [2] Teljesen új felmérés futtatása és új saves/datetime.txt készítése"
+        read -t 5 -r -p "Választás (1/2, alapértelmezett: 1): " USER_CHOICE || USER_CHOICE="1"
+    fi
+    echo "----------------------------------------------------------"
+    if [ "$USER_CHOICE" != "2" ]; then
+        echo "[+] Loading cached triage: $LATEST_SAVE"
+        cp "$LATEST_SAVE" "$TRIAGE_OUT"
+        RUN_FRESH_TRIAGE=0
+    fi
+fi
+
+if [ "$RUN_FRESH_TRIAGE" -eq 1 ]; then
+    if [ "$SELECTED_LANG" = "en" ]; then
+        echo "[*] Running machine diagnostics and saving to USB saves/ folder..."
+    else
+        echo "[*] Részletes diagnosztika futtatása és mentése a pendrive 'saves/' mappájába..."
+    fi
+    bash "$TRIAGE_SCRIPT" "$TRIAGE_OUT" "$SAVES_DIR"
+fi
+
+# 3. GPU és VRAM detektálás / GPU and VRAM detection
+GPU_OFFLOAD_LAYERS=0
+GPU_NAME=""
+VRAM_MB=0
+HAS_VULKAN=0
+
+if ldconfig -p 2>/dev/null | grep -q 'libvulkan\.so\.1' || find /usr/lib /usr/lib64 /lib /lib64 -maxdepth 3 -name 'libvulkan.so.1*' 2>/dev/null | grep -q .; then
+    HAS_VULKAN=1
+fi
+
+if command -v nvidia-smi >/dev/null 2>&1; then
+    NVIDIA_MEM=$(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits 2>/dev/null | head -n 1 || true)
+    if [ -n "$NVIDIA_MEM" ]; then
+        GPU_NAME=$(echo "$NVIDIA_MEM" | cut -d',' -f1 | xargs)
+        VRAM_MB=$(echo "$NVIDIA_MEM" | cut -d',' -f2 | tr -d ' ' || echo 0)
+    fi
+fi
+
+if [ -z "$GPU_NAME" ] && command -v lspci >/dev/null 2>&1; then
+    GPU_LINE=$(lspci 2>/dev/null | grep -iE "vga|3d|display" | head -n 1 || true)
+    if [ -n "$GPU_LINE" ]; then
+        GPU_NAME=$(echo "$GPU_LINE" | cut -d':' -f3- | sed -e 's/^[ \t]*//')
+        MAX_BAR=$(lspci -v -s "$(echo "$GPU_LINE" | cut -d' ' -f1)" 2>/dev/null | grep -oE "size=[0-9]+[MG]" | sed 's/size=//' | sort -V | tail -n 1 || echo "")
+        if echo "$MAX_BAR" | grep -q "G"; then
+            VRAM_MB=$(($(echo "$MAX_BAR" | tr -d 'G') * 1024))
+        elif echo "$MAX_BAR" | grep -q "M"; then
+            VRAM_MB=$(echo "$MAX_BAR" | tr -d 'M')
+        fi
+    fi
+fi
+
+# 4. llama-cli bináris kiválasztása elkülönített mappákból (llama-tux-vulkan / llama-tux-cpu / i686 / noavx)
+# EN: Select llama-cli binary from isolated subfolders
+ARCH=$(uname -m 2>/dev/null || echo "x86_64")
+LLAMA_BIN=""
+
+if echo "$ARCH" | grep -qE '^i[3-6]86$'; then
+    if [ -f "$BIN_DIR/i686/llama-cli" ]; then
+        LLAMA_BIN="$BIN_DIR/i686/llama-cli"
+        echo "[+] 32-bit ($ARCH) kernel detected -> using custom $LLAMA_BIN"
+    else
+        echo "[!] HIBA / ERROR: 32-bit ($ARCH) Linux kernel detected, and default binaries are 64-bit."
+        echo "    HU: A hardver/S.M.A.R.T./licenc adatlap ettől függetlenül elkészült a 'saves/' mappába!"
+        echo "        Ha 32 biten AI chatet is szeretnél, fordíts statikus binárist (BUILD_32BIT.md -> $BIN_DIR/i686/llama-cli)."
+        echo "    EN: Your hardware/SMART/license triage report was still saved to 'saves/'!"
+        echo "        To run AI chat on 32-bit Linux, compile a static binary per BUILD_32BIT.md to: $BIN_DIR/i686/llama-cli"
+        exit 0
+    fi
+else
+    CPU_FLAGS=$(grep -m 1 "^flags" /proc/cpuinfo 2>/dev/null || echo "")
+    if ! echo "$CPU_FLAGS" | grep -q "avx"; then
+        echo "[!] FIGYELEM / NOTICE: CPU does not support AVX instruction set!"
+        if [ -f "$BIN_DIR/noavx/llama-cli" ]; then
+            echo "[+] Activating No-AVX (baseline) binary: $BIN_DIR/noavx/llama-cli"
+            LLAMA_BIN="$BIN_DIR/noavx/llama-cli"
+        else
+            echo "    HU: Ha a bináris Illegal instruction hibával leáll, fordíts No-AVX verziót (BUILD_32BIT.md -> bin/noavx/llama-cli)."
+            echo "    EN: If execution fails with Illegal instruction, compile a No-AVX binary (BUILD_32BIT.md -> bin/noavx/llama-cli)."
+        fi
+    fi
+
+    if [ -z "$LLAMA_BIN" ]; then
+        if [ "$HAS_VULKAN" -eq 1 ] && [ "$VRAM_MB" -ge 1800 ] && [ -f "$BIN_DIR/llama-tux-vulkan/llama-cli" ]; then
+            LLAMA_BIN="$BIN_DIR/llama-tux-vulkan/llama-cli"
+            echo "[+] Vulkan GPU acceleration active -> bin/llama-tux-vulkan/llama-cli"
+        elif [ -f "$BIN_DIR/llama-tux-cpu/llama-cli" ]; then
+            LLAMA_BIN="$BIN_DIR/llama-tux-cpu/llama-cli"
+            echo "[+] Using isolated Linux CPU binary -> bin/llama-tux-cpu/llama-cli"
+        elif [ -f "$BIN_DIR/llama-tux-vulkan/llama-cli" ] && [ "$HAS_VULKAN" -eq 1 ]; then
+            LLAMA_BIN="$BIN_DIR/llama-tux-vulkan/llama-cli"
+            echo "[+] Using Vulkan binary -> bin/llama-tux-vulkan/llama-cli"
+        elif [ -f "$BIN_DIR/llama-cli" ]; then
+            LLAMA_BIN="$BIN_DIR/llama-cli"
+        elif command -v llama-cli >/dev/null 2>&1; then
+            LLAMA_BIN="$(command -v llama-cli)"
+        else
+            echo "[!] HIBA / ERROR: llama-cli binary not found in $BIN_DIR/llama-tux-cpu/ or $BIN_DIR/llama-tux-vulkan/"
+            echo "    Triage report saved to 'saves/'. Run setup/download_tools.sh to install AI binaries."
+            exit 1
+        fi
+    fi
+fi
+
+# Csak akkor állítunk GPU offload réteget, ha valóban Vulkan/GPU bináris fut!
+if echo "$LLAMA_BIN" | grep -q "vulkan"; then
+    if [ "$VRAM_MB" -ge 4000 ]; then
+        GPU_OFFLOAD_LAYERS=99
+        echo "[+] GPU offload enabled (-ngl 99)."
+    elif [ "$VRAM_MB" -ge 1800 ]; then
+        GPU_OFFLOAD_LAYERS=16
+        echo "[+] Partial GPU offload enabled (-ngl 16)."
+    else
+        GPU_OFFLOAD_LAYERS=0
+    fi
+else
+    GPU_OFFLOAD_LAYERS=0
+    echo "[+] CPU execution mode."
+fi
+
+echo "[*] GPU: ${GPU_NAME:-Integrated / None}${VRAM_MB:+ (VRAM: ${VRAM_MB} MB)}"
+
+# Ventoy exFAT / NTFS 'noexec' kezelése: CSAK a választott almappa fájltait másoljuk /tmp-be!
+# EN: Handle exFAT/NTFS 'noexec' mounts cleanly by staging ONLY the selected binary folder in /tmp
+LLAMA_LIB_DIR=$(dirname "$LLAMA_BIN")
+EXTRA_LIB_DIR=""
+MNT_TARGET=$(df -P "$LLAMA_BIN" 2>/dev/null | awk 'NR==2{print $6}' || echo "")
+IS_NOEXEC=0
+if [ -n "$MNT_TARGET" ] && grep -E "[[:space:]]${MNT_TARGET}[[:space:]]" /proc/mounts 2>/dev/null | grep -qE '(^|[,[:space:]])noexec([,[:space:]]|$)'; then
+    IS_NOEXEC=1
+fi
+chmod +x "$LLAMA_BIN" 2>/dev/null || true
+if [ "$IS_NOEXEC" -eq 1 ] || [ ! -x "$LLAMA_BIN" ]; then
+    TMP_BIN_DIR="/tmp/bm_smalllm_bin"
+    rm -rf "$TMP_BIN_DIR" && mkdir -p "$TMP_BIN_DIR"
+    cp -f "$LLAMA_BIN" "$TMP_BIN_DIR/llama-cli"
+    find "$LLAMA_LIB_DIR" -maxdepth 1 \( -type f -o -type l \) -name "*.so*" -exec cp -fL {} "$TMP_BIN_DIR/" \; 2>/dev/null || true
+    chmod +x "$TMP_BIN_DIR/llama-cli"
+    LLAMA_BIN="$TMP_BIN_DIR/llama-cli"
+    EXTRA_LIB_DIR="$TMP_BIN_DIR:"
+    echo "[*] USB mount is noexec/non-executable (exFAT/NTFS) -> staged isolated libs to $TMP_BIN_DIR"
+fi
+
+# 5. Rendszermemória (RAM) és Modell kiválasztása / System RAM & Model selection
+TOTAL_RAM_KB=$(grep MemTotal /proc/meminfo 2>/dev/null | awk '{print $2}' || echo "4000000")
+TOTAL_RAM_MB=$((TOTAL_RAM_KB / 1024))
+echo "[*] RAM: ${TOTAL_RAM_MB} MB"
+
+AVAILABLE_MODELS=()
+while IFS= read -r -d $'\0' file; do
+    AVAILABLE_MODELS+=("$file")
+done < <(find "$MODELS_DIR" -type f -name "*.gguf" -print0 2>/dev/null | sort -z)
+
+if [ "${#AVAILABLE_MODELS[@]}" -eq 0 ]; then
+    echo "[!] HIBA / ERROR: No GGUF models found in '$MODELS_DIR'!"
+    echo "    Run setup/download_tools.sh to download models."
+    exit 1
+fi
+
+DEFAULT_MODEL=""
+if [ "$TOTAL_RAM_MB" -lt 2500 ]; then
+    for m in "${AVAILABLE_MODELS[@]}"; do
+        if echo "$m" | grep -iqE "360m|135m"; then DEFAULT_MODEL="$m"; break; fi
+    done
+    if [ -z "$DEFAULT_MODEL" ]; then
+        for m in "${AVAILABLE_MODELS[@]}"; do
+            if echo "$m" | grep -iqE "0.5b|500m"; then DEFAULT_MODEL="$m"; break; fi
+        done
+    fi
+elif [ "$TOTAL_RAM_MB" -ge 7500 ] || [ "$VRAM_MB" -ge 4000 ]; then
+    for m in "${AVAILABLE_MODELS[@]}"; do
+        if echo "$m" | grep -iqE "3b"; then DEFAULT_MODEL="$m"; break; fi
+    done
+fi
+
+if [ -z "$DEFAULT_MODEL" ]; then
+    if [ "$SELECTED_LANG" = "en" ]; then
+        for m in "${AVAILABLE_MODELS[@]}"; do
+            if echo "$m" | grep -iqE "llama.*1b"; then DEFAULT_MODEL="$m"; break; fi
+        done
+    else
+        for m in "${AVAILABLE_MODELS[@]}"; do
+            if echo "$m" | grep -iqE "qwen.*1.5b-instruct" && ! echo "$m" | grep -iq "coder"; then DEFAULT_MODEL="$m"; break; fi
+        done
+    fi
+fi
+if [ -z "$DEFAULT_MODEL" ]; then
+    for m in "${AVAILABLE_MODELS[@]}"; do
+        if echo "$m" | grep -iqE "1.5b|1b|2b"; then DEFAULT_MODEL="$m"; break; fi
+    done
+fi
+if [ -z "$DEFAULT_MODEL" ]; then
+    DEFAULT_MODEL="${AVAILABLE_MODELS[0]}"
+fi
+
+SELECTED_MODEL="$DEFAULT_MODEL"
+
+# HU: Modell választó menü / EN: Model selection menu
+if [ "${#AVAILABLE_MODELS[@]}" -gt 1 ] && [ -t 0 ]; then
+    echo ""
+    echo "----------------------------------------------------------"
+    if [ "$SELECTED_LANG" = "en" ]; then
+        echo "Available AI models on USB drive:"
+    else
+        echo "Elérhető AI modellek a pendrive-on:"
+    fi
+    idx=1
+    def_idx=1
+    for m in "${AVAILABLE_MODELS[@]}"; do
+        m_name=$(basename "$m")
+        if [ "$m" = "$DEFAULT_MODEL" ]; then
+            if [ "$SELECTED_LANG" = "en" ]; then
+                echo "  [$idx] $m_name (Recommended for this hardware - DEFAULT)"
+            else
+                echo "  [$idx] $m_name (Ajánlott ehhez a géphez - ALAPÉRTELMEZETT)"
+            fi
+            def_idx=$idx
+        else
+            echo "  [$idx] $m_name"
+        fi
+        idx=$((idx + 1))
+    done
+    echo "----------------------------------------------------------"
+    if [ "$SELECTED_LANG" = "en" ]; then
+        read -t 6 -r -p "Select model (1-$((idx - 1)), default: $def_idx): " MODEL_PICK || MODEL_PICK="$def_idx"
+    else
+        read -t 6 -r -p "Válassz modellt (1-$((idx - 1)), alapértelmezett: $def_idx): " MODEL_PICK || MODEL_PICK="$def_idx"
+    fi
+    # HU: Csak tiszta decimális számokat fogadunk el - a "08" jellegű bevitelnél
+    #     a bash '[' aritmetika octálisnak értelmezné és elszállna.
+    # EN: Accept only plain decimal input - values like "08" would crash bash's
+    #     '[' arithmetic (invalid octal) without normalization.
+    case "$MODEL_PICK" in
+        ''|*[!0-9]*) MODEL_PICK="$def_idx" ;;
+    esac
+    MODEL_PICK=$((10#$MODEL_PICK))
+    if [ "$MODEL_PICK" -ge 1 ] && [ "$MODEL_PICK" -le "${#AVAILABLE_MODELS[@]}" ]; then
+        SELECTED_MODEL="${AVAILABLE_MODELS[$((MODEL_PICK - 1))]}"
+    fi
+fi
+
+echo "[+] Model: $(basename "$SELECTED_MODEL")"
+
+# 6. Prompt és kontextus összeállítása / Assemble prompt and context
+PROMPT_PAYLOAD="/tmp/sysadmin_init_prompt.txt"
+cat "$SYSTEM_PROMPT_FILE" > "$PROMPT_PAYLOAD"
+
+if [ "$SELECTED_LANG" = "en" ]; then
+    echo -e "\n\nCURRENT MACHINE DETAILED DIAGNOSTIC REPORT:\n" >> "$PROMPT_PAYLOAD"
+    cat "$TRIAGE_OUT" >> "$PROMPT_PAYLOAD"
+    echo -e "\n\nIMPORTANT: Please communicate and respond with the user strictly in English.\n" >> "$PROMPT_PAYLOAD"
+else
+    echo -e "\n\nAKTUÁLIS GÉP RÉSZLETES DIAGNOSZTIKAI ADATLAPJA:\n" >> "$PROMPT_PAYLOAD"
+    cat "$TRIAGE_OUT" >> "$PROMPT_PAYLOAD"
+    echo -e "\n\nFONTOS: Kérlek, hogy a felhasználóval magyar nyelven kommunikálj és magyarul válaszolj.\n" >> "$PROMPT_PAYLOAD"
+fi
+
+CTX_SIZE=4096
+if [ "$TOTAL_RAM_MB" -lt 3500 ] && [ "$GPU_OFFLOAD_LAYERS" -eq 0 ]; then
+    CTX_SIZE=2048
+    if [ "$SELECTED_LANG" = "en" ]; then
+        echo "[*] RAM < 4GB: context window optimized to 2048 tokens."
+    else
+        echo "[*] 4GB alatti RAM: kontextusablak 2048 tokenre optimalizálva."
+    fi
+fi
+
+THREADS=$(nproc 2>/dev/null || echo 2)
+
+echo "=========================================================="
+if [ "$SELECTED_LANG" = "en" ]; then
+    echo "[+] BM_SmallLM (SysAdmin Rescue + offline AI Assistant) is ready!"
+    echo "    All diagnostics persisted to USB 'saves/' folder."
+    echo "    Feel free to ask about hardware issues or recovery commands. Exit: Ctrl+C"
+else
+    echo "[+] A BM_SmallLM (SysAdmin Rescue + offline AI Assistant) indításra kész!"
+    echo "    Minden diagnosztikai adat elmentve a pendrive 'saves/' mappájába."
+    echo "    Kérdezz bátran a hibáról vagy a gépről. Kilépés: Ctrl+C"
+fi
+echo "=========================================================="
+
+export LD_LIBRARY_PATH="${EXTRA_LIB_DIR}${LLAMA_LIB_DIR}:${LD_LIBRARY_PATH:-}"
+
+exec "$LLAMA_BIN" \
+    -m "$SELECTED_MODEL" \
+    --system-prompt-file "$PROMPT_PAYLOAD" \
+    -c "$CTX_SIZE" \
+    -t "$THREADS" \
+    -ngl "$GPU_OFFLOAD_LAYERS" \
+    -cnv \
+    --color \
+    --temp 0.2
