@@ -13,6 +13,15 @@ set BASE_DIR=%SCRIPT_DIR%..
 set SAVES_DIR=%BASE_DIR%\saves
 if not exist "%SAVES_DIR%" mkdir "%SAVES_DIR%" 2>nul
 
+set COPY_TO_DISK=0
+set NO_SECRETS=0
+for %%A in (%*) do (
+    if /i "%%~A"=="--copy-to-disk" set COPY_TO_DISK=1
+    if /i "%%~A"=="/copy-to-disk" set COPY_TO_DISK=1
+    if /i "%%~A"=="--no-secrets" set NO_SECRETS=1
+    if /i "%%~A"=="/no-secrets" set NO_SECRETS=1
+)
+
 set OUT_FILE=%TEMP%\sysadmin_triage_win.txt
 del "%OUT_FILE%" 2>nul
 
@@ -29,8 +38,12 @@ wmic baseboard get product,serialnumber /format:list >> "%OUT_FILE%" 2>nul || po
 
 echo. >> "%OUT_FILE%"
 echo --- BEÁGYAZOTT GYÁRI WINDOWS LICENCKULCS (MSDM) / OEM WINDOWS KEY --- >> "%OUT_FILE%"
-wmic path softwarelicensingservice get OA3xOriginalProductKey /format:list >> "%OUT_FILE%" 2>nul
-powershell -NoProfile -Command "(Get-CimInstance -Query 'select * from SoftwareLicensingService').OA3xOriginalProductKey" >> "%OUT_FILE%" 2>nul
+if "%NO_SECRETS%"=="1" (
+    echo [i] Kihagyva ^(--no-secrets^) / Skipped due to --no-secrets. >> "%OUT_FILE%"
+) else (
+    wmic path softwarelicensingservice get OA3xOriginalProductKey /format:list >> "%OUT_FILE%" 2>nul
+    powershell -NoProfile -Command "(Get-CimInstance -Query 'select * from SoftwareLicensingService').OA3xOriginalProductKey" >> "%OUT_FILE%" 2>nul
+)
 
 echo. >> "%OUT_FILE%"
 echo --- PROCESSZOR (CPU) / PROCESSOR --- >> "%OUT_FILE%"
@@ -62,13 +75,29 @@ echo. >> "%OUT_FILE%"
 echo === KÖTETEK SZABAD HELYE ÉS FÁJLRENDSZERE / VOLUMES ^& FREE SPACE === >> "%OUT_FILE%"
 wmic logicaldisk get caption,description,freespace,size,filesystem,volumename /format:table >> "%OUT_FILE%" 2>nul || powershell -NoProfile -Command "Get-CimInstance Win32_LogicalDisk | Select-Object Caption,Description,FreeSpace,Size,FileSystem,VolumeName | Format-Table -AutoSize" >> "%OUT_FILE%" 2>nul
 
+set DISK_WRITE_RISKY=0
 echo. >> "%OUT_FILE%"
 echo === DIRTY VOLUME (LEZÁRATLAN / SÉRÜLT PARTÍCIÓK) / DIRTY VOLUMES === >> "%OUT_FILE%"
 for %%D in (C D E F G H) do (
     if exist %%D:\ (
         fsutil dirty query %%D: >> "%OUT_FILE%" 2>nul
+        fsutil dirty query %%D: 2>nul | findstr /v /i "not dirty" | findstr /i "dirty" >nul && set DISK_WRITE_RISKY=1
     )
 )
+powershell -NoProfile -Command "if (Get-PhysicalDisk -ErrorAction SilentlyContinue | Where-Object { $_.HealthStatus -ne 'Healthy' }) { exit 1 } else { exit 0 }" >nul 2>&1
+if errorlevel 1 set DISK_WRITE_RISKY=1
+
+echo. >> "%OUT_FILE%"
+echo === WINDOWS BOOT JAVÍTÁSI NAPLÓ (SrtTrail.txt) / STARTUP REPAIR LOG === >> "%OUT_FILE%"
+set FOUND_SRT=0
+for %%D in (C D E F G H) do (
+    if exist "%%D:\Windows\System32\Logfiles\Srt\SrtTrail.txt" (
+        set FOUND_SRT=1
+        echo Forrás / Source: %%D:\Windows\System32\Logfiles\Srt\SrtTrail.txt >> "%OUT_FILE%"
+        powershell -NoProfile -Command "Get-Content '%%D:\Windows\System32\Logfiles\Srt\SrtTrail.txt' -ErrorAction SilentlyContinue | Where-Object { $_.Trim() -ne '' } | Select-Object -Last 25" >> "%OUT_FILE%" 2>nul
+    )
+)
+if "%FOUND_SRT%"=="0" echo [i] Nem található SrtTrail.txt napló / No SrtTrail.txt found. >> "%OUT_FILE%"
 
 echo. >> "%OUT_FILE%"
 echo === LEMEZPARTÍCIÓK ÉS KÖTETEK (DISKPART) / PARTITIONS (DISKPART) === >> "%OUT_FILE%"
@@ -113,14 +142,14 @@ copy /y "%OUT_FILE%" "%SAVE_FILE%" >nul 2>&1
 copy /y "%OUT_FILE%" "%LATEST_FILE%" >nul 2>&1
 echo [+] SIKER / SUCCESS: Az adatlap elmentve / Report saved: %SAVE_FILE%
 
-:: HU: 2. Offline SOFTWARE Registry kaptár mentése és másolat a belső lemezre (C..H)
-:: EN: 2. Backup raw SOFTWARE hive and save copy to internal disk if writable
+:: HU: 2. Offline SOFTWARE Registry kaptár mentése és opcionális másolat a belső lemezre (CSAK --copy-to-disk esetén és ha nem hibás/dirty!)
+:: EN: 2. Backup raw SOFTWARE hive and optionally copy report to internal disk (ONLY with --copy-to-disk and healthy/clean disks!)
 set SAVED_TO_DISK=0
 for %%D in (C D E F G H) do (
-    if exist "%%D:\Windows\System32\config\SOFTWARE" (
+    if "%NO_SECRETS%"=="0" if exist "%%D:\Windows\System32\config\SOFTWARE" (
         copy /y "%%D:\Windows\System32\config\SOFTWARE" "%SAVES_DIR%\SOFTWARE_hive.bak" >nul 2>&1
     )
-    if exist "%%D:\Windows" (
+    if "%COPY_TO_DISK%"=="1" if "%DISK_WRITE_RISKY%"=="0" if exist "%%D:\Windows" (
         copy /y "%OUT_FILE%" "%%D:\Gep_Diagnosztika_es_Kulcsok.txt" >nul 2>&1
         if exist "%%D:\Gep_Diagnosztika_es_Kulcsok.txt" (
             echo [+] Másolat elmentve / Copy saved: %%D:\Gep_Diagnosztika_es_Kulcsok.txt
@@ -135,15 +164,21 @@ for %%D in (C D E F G H) do (
         )
     )
 )
-if not exist "%SAVES_DIR%\SOFTWARE_hive.bak" (
+if "%NO_SECRETS%"=="0" if not exist "%SAVES_DIR%\SOFTWARE_hive.bak" (
     reg save HKLM\SOFTWARE "%SAVES_DIR%\SOFTWARE_hive.bak" /y >nul 2>&1
 )
-if exist "%SAVES_DIR%\SOFTWARE_hive.bak" (
+if "%NO_SECRETS%"=="0" if exist "%SAVES_DIR%\SOFTWARE_hive.bak" (
     echo [+] Registry SOFTWARE hive mentve / backed up: %SAVES_DIR%\SOFTWARE_hive.bak
 )
 
 if "%SAVED_TO_DISK%"=="0" (
-    echo [i] Nincs elérhető belső lemez / No internal disk available.
+    if "%COPY_TO_DISK%"=="1" if "%DISK_WRITE_RISKY%"=="1" (
+        echo [!] BIZTONSÁGI VÉDELEM / SAFETY LOCK: Belső lemezre írás letiltva ^(dirty kötet vagy lemezhiba miatt^)!
+    ) else if "%COPY_TO_DISK%"=="0" (
+        echo [i] Biztonsági alapértelmezés: belső lemezre írás kihagyva ^(--copy-to-disk nélkül^).
+    ) else (
+        echo [i] Nincs elérhető belső lemez / No internal disk available.
+    )
     echo     Mentés kizárólag a pendrive-on / Saved strictly to USB: %SAVE_FILE%
 )
 

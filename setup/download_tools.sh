@@ -16,6 +16,154 @@ MODELS_DIR="$BASE_DIR/models"
 
 mkdir -p "$BIN_DIR" "$MODELS_DIR"
 
+show_download_help() {
+    cat <<EOF
+BM_SmallLM :: SysAdmin Rescue – Setup & Downloader
+
+Használat / Usage:
+  bash setup/download_tools.sh [opciók / options]
+
+Modellcsomagok / Model bundles:
+  --full | --all         Mind a 8 alapértelmezett modell (~7.8 GB) + LM Studio (--all)
+  general_llama          Általános + Llama 3 csomag (~4.0 GB)
+  standard               Közepes mentőcsomag (~2.0 GB)
+  --gemma                Csak Gemma modellek (~2.4 GB)
+  --ultra                Csak SmolLM2-360M (~271 MB)
+  --custom               Egyenkénti válogatás / Pick missing models one-by-one
+  --skip-models          Modellek kihagyása / Skip model downloads
+
+Binárisok & eszközök / Binaries & tools:
+  --skip-bins            Binárisok kihagyása / Skip llama.cpp binaries
+  --force-bins           Mind a 4 llama-* mappa frissítése / Force update binaries
+  --with-lmstudio        LM Studio Linux AppImage letöltése / Download AppImage
+
+Offline ellenőrzés / Offline inspection:
+  --list                 Helyi modellek és binárisok listázása / List local assets
+  --verify               Offline épségellenőrzés (GGUF fejléc + bináris futásteszt)
+  -h, --help             Súgó / Show this help
+EOF
+}
+
+run_offline_list() {
+    echo "=== Modellek / GGUF Models ($MODELS_DIR) ==="
+    local found_m=0
+    while IFS= read -r -d $'\0' gf; do
+        found_m=1
+        local sz_mb
+        sz_mb=$(du -m "$gf" 2>/dev/null | awk '{print $1}' || echo "?")
+        echo "  [+] ${gf#"$MODELS_DIR"/} (${sz_mb} MB)"
+    done < <(find "$MODELS_DIR" -type f -name "*.gguf" -print0 2>/dev/null | sort -z)
+    [ "$found_m" -eq 0 ] && echo "  [ ] (nincs GGUF modell / no GGUF models)"
+
+    echo ""
+    echo "=== Binárisok / Binaries ($BIN_DIR) ==="
+    for v in llama-tux-cpu llama-tux-vulkan; do
+        if [ -s "$BIN_DIR/$v/llama-cli" ]; then
+            echo "  [+] $v/llama-cli"
+        else
+            echo "  [ ] $v (hiányzik / missing)"
+        fi
+    done
+    for v in llama-win-cpu llama-win-vulkan; do
+        if [ -s "$BIN_DIR/$v/llama-cli.exe" ]; then
+            echo "  [+] $v/llama-cli.exe"
+        else
+            echo "  [ ] $v (hiányzik / missing)"
+        fi
+    done
+    if [ -s "$BASE_DIR/lmstudio/LM-Studio-x64.AppImage" ]; then
+        echo "  [+] lmstudio/LM-Studio-x64.AppImage"
+    fi
+}
+
+run_offline_verify() {
+    echo "=== Offline Integritás Ellenőrzés / Offline Integrity Check ==="
+    local errs=0
+    local checked_models=0
+    while IFS= read -r -d $'\0' gf; do
+        checked_models=$((checked_models + 1))
+        local hdr sz_bytes
+        hdr=$(head -c 4 "$gf" 2>/dev/null | tr -cd 'A-Za-z0-9' || true)
+        sz_bytes=$(wc -c < "$gf" 2>/dev/null || echo 0)
+        if [ "$hdr" != "GGUF" ]; then
+            echo "  [!] HIBÁS FEJLÉC / INVALID GGUF MAGIC: ${gf#"$MODELS_DIR"/} (got: '$hdr')"
+            errs=$((errs + 1))
+        elif [ "$sz_bytes" -lt 50000000 ]; then
+            echo "  [!] TÚL KICSI / TRUNCATED GGUF (<50 MB): ${gf#"$MODELS_DIR"/} ($sz_bytes bytes)"
+            errs=$((errs + 1))
+        else
+            echo "  [OK] GGUF: ${gf#"$MODELS_DIR"/} ($((sz_bytes / 1048576)) MB)"
+        fi
+    done < <(find "$MODELS_DIR" -type f -name "*.gguf" -print0 2>/dev/null | sort -z)
+    if [ "$checked_models" -eq 0 ]; then
+        echo "  [i] Nincs GGUF modell a $MODELS_DIR mappában."
+    fi
+
+    for v in llama-tux-cpu llama-tux-vulkan; do
+        local b="$BIN_DIR/$v/llama-cli"
+        if [ -s "$b" ]; then
+            local tmp_v="/tmp/bm_verify_$v"
+            rm -rf "$tmp_v" && mkdir -p "$tmp_v"
+            cp -fL "$b" "$tmp_v/llama-cli"
+            find "$BIN_DIR/$v" -maxdepth 1 \( -type f -o -type l \) -name "*.so*" -exec cp -fL {} "$tmp_v/" \; 2>/dev/null || true
+            chmod +x "$tmp_v/llama-cli" 2>/dev/null || true
+            if LD_LIBRARY_PATH="$tmp_v:${LD_LIBRARY_PATH:-}" "$tmp_v/llama-cli" --version >/dev/null 2>&1; then
+                echo "  [OK] Linux binary runnable: bin/$v/llama-cli"
+            else
+                echo "  [!] FUTÁSI HIBA / BINARY FAILED (--version): bin/$v/llama-cli"
+                errs=$((errs + 1))
+            fi
+            rm -rf "$tmp_v"
+        fi
+    done
+    for v in llama-win-cpu llama-win-vulkan; do
+        local w="$BIN_DIR/$v/llama-cli.exe"
+        if [ -s "$w" ]; then
+            local mz
+            mz=$(head -c 2 "$w" 2>/dev/null | tr -cd 'A-Za-z' || true)
+            if [ "$mz" = "MZ" ]; then
+                echo "  [OK] Windows PE header (MZ): bin/$v/llama-cli.exe"
+            else
+                echo "  [!] ÉRVÉNYTELEN EXE / INVALID PE HEADER: bin/$v/llama-cli.exe"
+                errs=$((errs + 1))
+            fi
+        fi
+    done
+    [ "$errs" -eq 0 ] && { echo "[+] Minden ellenőrzött fájl ép / All checked files valid."; return 0; }
+    echo "[!] Figyelem / Error: $errs hiba észlelve / error(s) found!"
+    return 1
+}
+
+MODE=""
+SKIP_BINS=0
+FORCE_BINS=0
+DOWNLOAD_LMS_ARG=""
+ACTION_MODE=""
+
+for arg in "$@"; do
+    case "$arg" in
+        -h|--help) ACTION_MODE="help" ;;
+        --list) ACTION_MODE="list" ;;
+        --verify) ACTION_MODE="verify" ;;
+        --models-only|--skip-bins) SKIP_BINS=1 ;;
+        --binaries-only|--skip-models) MODE="none" ;;
+        --force-bins) FORCE_BINS=1 ;;
+        --all|--with-lmstudio) DOWNLOAD_LMS_ARG="y"; [ -z "$MODE" ] && [ "$arg" = "--all" ] && MODE="full" ;;
+        --custom) MODE="custom" ;;
+        full|--full|standard|general_llama|gemma_only|--gemma|llama_only|ultra|--ultra|none|skip) MODE="$arg" ;;
+        *)
+            echo "[!] Ismeretlen kapcsoló / Unknown option: $arg (próbáld / try: --help)" >&2
+            exit 1
+            ;;
+    esac
+done
+
+case "$ACTION_MODE" in
+    help) show_download_help; exit 0 ;;
+    list) run_offline_list; exit 0 ;;
+    verify) run_offline_verify; exit $? ;;
+esac
+
 # HU: 0. Nyelvválasztás / EN: 0. Language selection
 SELECTED_LANG="hu"
 if [ -t 0 ] && [ "$#" -eq 0 ]; then
@@ -161,22 +309,6 @@ prompt_custom_models() {
         esac
     done
 }
-
-MODE=""
-SKIP_BINS=0
-FORCE_BINS=0
-DOWNLOAD_LMS_ARG=""
-
-for arg in "$@"; do
-    case "$arg" in
-        --models-only|--skip-bins) SKIP_BINS=1 ;;
-        --binaries-only|--skip-models) MODE="none" ;;
-        --force-bins) FORCE_BINS=1 ;;
-        --all|--with-lmstudio) DOWNLOAD_LMS_ARG="y"; [ -z "$MODE" ] && [ "$arg" = "--all" ] && MODE="full" ;;
-        --custom) MODE="custom" ;;
-        *) MODE="$arg" ;;
-    esac
-done
 
 if [ -z "$MODE" ]; then
     if [ -t 0 ]; then

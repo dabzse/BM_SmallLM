@@ -13,10 +13,21 @@ set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BASE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-SAVES_DIR="${2:-$BASE_DIR/saves}"
-mkdir -p "$SAVES_DIR" 2>/dev/null || true
 
-OUT_FILE="${1:-/tmp/sysadmin_triage.txt}"
+COPY_TO_DISK=0
+NO_SECRETS=0
+POS_ARGS=()
+for arg in "$@"; do
+    case "$arg" in
+        --copy-to-disk) COPY_TO_DISK=1 ;;
+        --no-secrets) NO_SECRETS=1 ;;
+        *) POS_ARGS+=("$arg") ;;
+    esac
+done
+
+OUT_FILE="${POS_ARGS[0]:-/tmp/sysadmin_triage.txt}"
+SAVES_DIR="${POS_ARGS[1]:-$BASE_DIR/saves}"
+mkdir -p "$SAVES_DIR" 2>/dev/null || true
 rm -f "$OUT_FILE"
 
 log_section() {
@@ -79,11 +90,15 @@ else
 fi
 
 # Windows kulcs kiolvasása (ACPI MSDM)
-WIN_KEY="Nem található ACPI táblában"
-if [ -f /sys/firmware/acpi/tables/MSDM ]; then
-    FOUND_KEY=$(tail -c 29 /sys/firmware/acpi/tables/MSDM 2>/dev/null | grep -E "^[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}$" || true)
-    if [ -n "$FOUND_KEY" ]; then
-        WIN_KEY="$FOUND_KEY"
+if [ "$NO_SECRETS" -eq 1 ]; then
+    WIN_KEY="[Kihagyva (--no-secrets) / Skipped]"
+else
+    WIN_KEY="Nem található ACPI táblában"
+    if [ -f /sys/firmware/acpi/tables/MSDM ]; then
+        FOUND_KEY=$(tail -c 29 /sys/firmware/acpi/tables/MSDM 2>/dev/null | grep -E "^[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}$" || true)
+        if [ -n "$FOUND_KEY" ]; then
+            WIN_KEY="$FOUND_KEY"
+        fi
     fi
 fi
 
@@ -189,6 +204,18 @@ fi
 
 # 6. Háttértárak és Partíciók
 log_section "HÁTTÉRTÁRAK ÉS BLOKKESZKÖZÖK"
+SELF_DISK=""
+if command -v df >/dev/null 2>&1 && command -v lsblk >/dev/null 2>&1; then
+    SELF_SRC=$(df -P "$BASE_DIR" 2>/dev/null | awk 'NR==2{print $1}' || true)
+    if [ -n "$SELF_SRC" ] && [ -b "$SELF_SRC" ]; then
+        SELF_DISK=$(lsblk -no PKNAME "$SELF_SRC" 2>/dev/null | head -n 1 || true)
+        [ -n "$SELF_DISK" ] || SELF_DISK=$(basename "$SELF_SRC")
+    fi
+fi
+
+INTERNAL_DISKS=()
+OTHER_USB_DISKS=()
+DISK_WRITE_RISKY=0
 INTERNAL_DISKS_FOUND=0
 if command -v lsblk >/dev/null 2>&1; then
     # HU: MOUNTPOINT az utolsó oszlop (szinguláris), hogy ne csússzanak el a táblázat oszlopai
@@ -196,10 +223,31 @@ if command -v lsblk >/dev/null 2>&1; then
     lsblk -o NAME,SIZE,TYPE,PTTYPE,FSTYPE,MODEL,SERIAL,UUID,MOUNTPOINT 2>/dev/null >> "$OUT_FILE" || \
         lsblk -o NAME,SIZE,TYPE,FSTYPE,MODEL,SERIAL,UUID,MOUNTPOINT 2>/dev/null >> "$OUT_FILE" || true
 
-    # Megszámoljuk a belső lemezeket (kivéve a futó loop/ram/usb eszközöket)
-    DISK_COUNT=$(lsblk -dno NAME,TYPE 2>/dev/null | awk '$2=="disk"{print $1}' | wc -l)
-    if [ "$DISK_COUNT" -gt 0 ]; then
+    # HU: Belső diszkek szétválasztása a mentő pendrive-tól és egyéb USB/cserélhető/loop eszközöktől
+    # EN: Separate internal disks from rescue USB and other USB/removable/virtual devices
+    while IFS= read -r dname; do
+        [ -n "$dname" ] || continue
+        case "$dname" in
+            loop*|ram*|zram*|sr*|fd*) continue ;;
+        esac
+        [ "$dname" = "$SELF_DISK" ] && continue
+        d_tran=$(lsblk -dno TRAN "/dev/$dname" 2>/dev/null | xargs || true)
+        d_rm=$(lsblk -dno RM "/dev/$dname" 2>/dev/null | xargs || true)
+        if [ "$d_tran" = "usb" ] || [ "$d_rm" = "1" ]; then
+            OTHER_USB_DISKS+=("$dname")
+        else
+            INTERNAL_DISKS+=("$dname")
+        fi
+    done < <(lsblk -dno NAME,TYPE 2>/dev/null | awk '$2=="disk"{print $1}' || true)
+
+    if [ "${#INTERNAL_DISKS[@]}" -gt 0 ]; then
         INTERNAL_DISKS_FOUND=1
+    fi
+    if [ -n "$SELF_DISK" ]; then
+        echo -e "\n[i] Mentő pendrive / Rescue USB (kizárva a céllemez-vizsgálatból): /dev/$SELF_DISK" >> "$OUT_FILE"
+    fi
+    if [ "${#OTHER_USB_DISKS[@]}" -gt 0 ]; then
+        echo "[i] Egyéb USB/cserélhető meghajtó(k) / Other USB/removable drive(s): ${OTHER_USB_DISKS[*]}" >> "$OUT_FILE"
     fi
 
     # Titkosítás / Speciális tárolók (BitLocker, LUKS, LVM, mdadm RAID, Intel VMD)
@@ -239,7 +287,7 @@ fi
 
 if command -v smartctl >/dev/null 2>&1 && [ "$(id -u)" -eq 0 ] && [ "$INTERNAL_DISKS_FOUND" -eq 1 ]; then
     log_section "SMART MEREVLEMEZ ÉS SSD RÉSZLETES ÁLLAPOT / DETAILED S.M.A.R.T. STATUS"
-    for dev in $(lsblk -dno NAME,TYPE 2>/dev/null | awk '$2=="disk"{print $1}'); do
+    for dev in "${INTERNAL_DISKS[@]}"; do
         DEV_PATH="/dev/$dev"
         if [ ! -b "$DEV_PATH" ]; then continue; fi
 
@@ -250,6 +298,9 @@ if command -v smartctl >/dev/null 2>&1 && [ "$(id -u)" -eq 0 ] && [ "$INTERNAL_D
         # 1. Általános egészség / Overall health
         HEALTH=$(smartctl -H "$DEV_PATH" 2>/dev/null | grep -iE "overall-health|result:" | awk -F':' '{print $2}' | xargs || echo "Nem lekérdezhető / N/A")
         echo "   * Általános SMART státusz / Health: $HEALTH" >> "$OUT_FILE"
+        if echo "$HEALTH" | grep -iqE "failed|bad"; then
+            DISK_WRITE_RISKY=1
+        fi
 
         # 2. NVMe vagy SATA/ATA elágazás / NVMe vs SATA/ATA branch
         if echo "$dev" | grep -q "nvme"; then
@@ -263,10 +314,12 @@ if command -v smartctl >/dev/null 2>&1 && [ "$(id -u)" -eq 0 ] && [ "$INTERNAL_D
                 echo "   * NVMe Elhasználódás / Wear: $PERCENT_USED | Tartalék / Spare: $AVAIL_SPARE" >> "$OUT_FILE"
             fi
             if [ -n "$MEDIA_ERRS" ] && [ "$MEDIA_ERRS" -gt 0 ] 2>/dev/null; then
+                DISK_WRITE_RISKY=1
                 echo "   [!] KRITIKUS SSD HIBA / CRITICAL SSD ERROR: Media Integrity Errors = $MEDIA_ERRS!" >> "$OUT_FILE"
                 echo "       -> Az SSD memóriachipjei hibásak, azonnali mentés/csere javasolt / Backup & replace SSD!" >> "$OUT_FILE"
             fi
             if [ -n "$CRIT_WARN" ] && [ "$CRIT_WARN" != "0x00" ] && [ "$CRIT_WARN" != "0" ]; then
+                DISK_WRITE_RISKY=1
                 echo "   [!] KRITIKUS NVMe FIGYELMEZTETÉS / CRITICAL NVMe WARNING: $CRIT_WARN!" >> "$OUT_FILE"
             fi
         else
@@ -289,6 +342,7 @@ if command -v smartctl >/dev/null 2>&1 && [ "$(id -u)" -eq 0 ] && [ "$INTERNAL_D
             if [ -z "$RAW_05" ]; then
                 echo "   * Áthelyezett szektorok (05 Reallocated): N/A (nem támogatott / USB-híd)" >> "$OUT_FILE"
             elif [ "$RAW_05" -gt 0 ] 2>/dev/null; then
+                DISK_WRITE_RISKY=1
                 echo "   [!] KRITIKUS HARDVERHIBA / CRITICAL DISK ERROR: Reallocated Sector Count (ID 05) = $RAW_05!" >> "$OUT_FILE"
                 echo "       -> A lemez felülete fizikailag sérült / Physical surface damage (BAD SECTORS)." >> "$OUT_FILE"
                 echo "       -> Azonnali adatmentés (ddrescue), írás és chkdsk TILOS! / Backup via ddrescue, DO NOT write/chkdsk!" >> "$OUT_FILE"
@@ -297,11 +351,13 @@ if command -v smartctl >/dev/null 2>&1 && [ "$(id -u)" -eq 0 ] && [ "$INTERNAL_D
             fi
 
             if [ -n "$RAW_197" ] && [ "$RAW_197" -gt 0 ] 2>/dev/null; then
+                DISK_WRITE_RISKY=1
                 echo "   [!] KRITIKUS VESZÉLY / CRITICAL DANGER: Current Pending Sectors (ID 197) = $RAW_197!" >> "$OUT_FILE"
                 echo "       -> Olvashatatlan szektorok, fagyást/sérülést okoz! / Unreadable unstable sectors!" >> "$OUT_FILE"
             fi
 
             if [ -n "$RAW_198" ] && [ "$RAW_198" -gt 0 ] 2>/dev/null; then
+                DISK_WRITE_RISKY=1
                 echo "   [!] KRITIKUS HIBA / CRITICAL ERROR: Offline Uncorrectable (ID 198) = $RAW_198!" >> "$OUT_FILE"
             fi
 
@@ -329,6 +385,8 @@ fi
 # Fájlrendszer integritás és Dirty flag / Filesystem integrity and dirty flags
 log_section "FÁJLRENDSZER INTEGRITÁS ÉS DIRTY FLAGEK / FILESYSTEM INTEGRITY & DIRTY FLAGS"
 for part in $(lsblk -lno NAME,FSTYPE 2>/dev/null | awk '$2=="ntfs"{print $1}'); do
+    part_pk=$(lsblk -no PKNAME "/dev/$part" 2>/dev/null | head -n 1 || true)
+    [ -n "$SELF_DISK" ] && [ "$part_pk" = "$SELF_DISK" ] && continue
     if command -v ntfsfix >/dev/null 2>&1; then
         NTFS_TEST=$(ntfsfix -n "/dev/$part" 2>&1 || true)
         # HU: Ha a meghajtó meg sem nyitható (jogosultság, foglalt eszköz, nem root),
@@ -340,6 +398,7 @@ for part in $(lsblk -lno NAME,FSTYPE 2>/dev/null | awk '$2=="ntfs"{print $1}'); 
         if echo "$NTFS_TEST" | grep -qiE "error opening|permission denied|failed to startup|no such file|usage:"; then
             echo "[i] /dev/$part (NTFS): nem ellenőrizhető / could not be checked (hozzáférés megtagadva, eszköz foglalt vagy nem root)." >> "$OUT_FILE"
         elif echo "$NTFS_TEST" | grep -iqE "dirty|corrupt"; then
+            DISK_WRITE_RISKY=1
             echo "[!] RIASZTÁS / ALERT: /dev/$part (NTFS): A kötet DIRTY vagy sérült / Volume is dirty or corrupt!" >> "$OUT_FILE"
             echo "    -> A Windows nem szabályosan állt le, vagy chkdsk /f szükséges / chkdsk /f needed." >> "$OUT_FILE"
             echo "    -> FONTOS / IMPORTANT: Linux alatt csak 'mount -o ro' módban csatold! / Mount read-only in Linux!" >> "$OUT_FILE"
@@ -349,19 +408,51 @@ for part in $(lsblk -lno NAME,FSTYPE 2>/dev/null | awk '$2=="ntfs"{print $1}'); 
     fi
 done
 for part in $(lsblk -lno NAME,FSTYPE 2>/dev/null | awk '$2=="ext4"{print $1}'); do
+    part_pk=$(lsblk -no PKNAME "/dev/$part" 2>/dev/null | head -n 1 || true)
+    [ -n "$SELF_DISK" ] && [ "$part_pk" = "$SELF_DISK" ] && continue
     if command -v tune2fs >/dev/null 2>&1; then
         FS_STATE=$(tune2fs -l "/dev/$part" 2>/dev/null | grep -i "Filesystem state" | awk -F':' '{print $2}' | xargs || true)
         if [ -n "$FS_STATE" ]; then
             echo "[*] /dev/$part (ext4) állapot / state: $FS_STATE" >> "$OUT_FILE"
             if echo "$FS_STATE" | grep -iqv "clean"; then
+                DISK_WRITE_RISKY=1
                 echo "    [!] Figyelem / Warning: Fájlrendszer nem 'clean'. 'fsck -f /dev/$part' javasolt!" >> "$OUT_FILE"
             fi
         fi
     fi
 done
 
+# 6b. Felcsatolt Windows SrtTrail.txt és Linux /etc/fstab UUID ellenőrzés
+# EN: Check mounted Windows boot repair log (SrtTrail.txt) and Linux /etc/fstab UUID mismatches
+for target_mp in /mnt/* /media/* /run/media/*; do
+    [ -d "$target_mp" ] || continue
+    SRT_LOG=$(find "$target_mp" -maxdepth 4 -ipath "*/Windows/System32/Logfiles/Srt/SrtTrail.txt" 2>/dev/null | head -n 1 || true)
+    if [ -n "$SRT_LOG" ] && [ -r "$SRT_LOG" ]; then
+        log_section "WINDOWS BOOT JAVÍTÁSI NAPLÓ (SrtTrail.txt)"
+        echo "Forrás / Source: $SRT_LOG" >> "$OUT_FILE"
+        grep -v '^[[:space:]]*$' "$SRT_LOG" 2>/dev/null | tail -n 25 >> "$OUT_FILE" || true
+    fi
+    if [ -r "$target_mp/etc/fstab" ] && command -v lsblk >/dev/null 2>&1; then
+        ALL_SYS_UUIDS=$(lsblk -lno UUID,PARTUUID 2>/dev/null | tr ' ' '\n' | grep -v '^$' || true)
+        BAD_FSTAB=""
+        while IFS= read -r fstab_id; do
+            [ -n "$fstab_id" ] || continue
+            if ! echo "$ALL_SYS_UUIDS" | grep -Fxq "$fstab_id"; then
+                BAD_FSTAB="${BAD_FSTAB}  [!] Hiányzó/hibás UUID az fstab-ban ($target_mp/etc/fstab): $fstab_id\n"
+            fi
+        done < <(grep -v '^[[:space:]]*#' "$target_mp/etc/fstab" 2>/dev/null | grep -oE '(PART)?UUID=[^[:space:]]+' | cut -d'=' -f2 | tr -d '"' || true)
+        if [ -n "$BAD_FSTAB" ]; then
+            log_section "LINUX FSTAB UUID ELLENŐRZÉS / FSTAB UUID CHECK"
+            printf "%b" "$BAD_FSTAB" >> "$OUT_FILE"
+        fi
+    fi
+done
+
 # 7. Offline Windows Kulcsok és Licenszek / Offline Windows Keys and Licenses
-if [ -f "$SCRIPT_DIR/extract_keys.py" ]; then
+if [ "$NO_SECRETS" -eq 1 ]; then
+    log_section "OFFLINE WINDOWS ÉS SZOFTVER LICENCEK / OFFLINE SOFTWARE LICENSES (REGISTRY)"
+    echo "[i] Kulcskinyerés és kaptármentés kihagyva (--no-secrets mód) / Skipped due to --no-secrets." >> "$OUT_FILE"
+elif [ -f "$SCRIPT_DIR/extract_keys.py" ]; then
     log_section "OFFLINE WINDOWS ÉS SZOFTVER LICENCEK / OFFLINE SOFTWARE LICENSES (REGISTRY)"
     if ! command -v python3 >/dev/null 2>&1; then
         echo "[i] 'python3' nem elérhető ezen a minimális Live rendszeren — a kulcskinyerő kihagyva." >> "$OUT_FILE"
@@ -417,30 +508,41 @@ else
 fi
 
 # ==============================================================================
-# 10. MENTÉS A GÉP BELSŐ LEMEZÉRE (CSAK HA VAN HELY ÉS NEM KOCKÁZATOS)
-# SAVE TO INTERNAL TARGET DISK (ONLY IF SAFE AND WRITABLE)
+# 10. MENTÉS A GÉP BELSŐ LEMEZÉRE (CSAK --copy-to-disk MÓDBAN ÉS HA NEM KOCKÁZATOS)
+# SAVE TO INTERNAL TARGET DISK (OPT-IN ONLY AND NEVER ON RISKY/DIRTY DISKS)
 # ==============================================================================
 SAVED_TO_INTERNAL=0
-for mount_point in /mnt/* /media/* /run/media/*; do
-    if [ -d "$mount_point" ] && [ -w "$mount_point" ]; then
-        if [ -d "$mount_point/Windows" ] || [ -d "$mount_point/Users" ]; then
-            TARGET_FILE="$mount_point/Gep_Diagnosztika_es_Kulcsok.txt"
-            if cp "$OUT_FILE" "$TARGET_FILE" 2>/dev/null; then
-                echo "[+] Másolat elhelyezve a belső lemezre / Copy saved to disk: $TARGET_FILE"
-                SAVED_TO_INTERNAL=1
-            fi
-            find "$mount_point/Users" -maxdepth 2 -type d -name "Desktop" 2>/dev/null | while read -r dtop; do
-                if [ -w "$dtop" ]; then
-                    cp "$OUT_FILE" "$dtop/Gep_Diagnosztika_es_Kulcsok.txt" 2>/dev/null || true
-                    SAVED_TO_INTERNAL=1
+if [ "$COPY_TO_DISK" -eq 1 ]; then
+    if [ "$DISK_WRITE_RISKY" -eq 1 ]; then
+        echo "[!] BIZTONSÁGI VÉDELEM / SAFETY LOCK: Belső lemezre írás letiltva (SMART hiba vagy dirty fájlrendszer észlelve)!"
+        echo "    Refusing --copy-to-disk because internal disk has SMART errors or dirty filesystem."
+    else
+        for mount_point in /mnt/* /media/* /run/media/*; do
+            if [ -d "$mount_point" ] && [ -w "$mount_point" ]; then
+                if [ -d "$mount_point/Windows" ] || [ -d "$mount_point/Users" ]; then
+                    TARGET_FILE="$mount_point/Gep_Diagnosztika_es_Kulcsok.txt"
+                    if cp "$OUT_FILE" "$TARGET_FILE" 2>/dev/null; then
+                        echo "[+] Másolat elhelyezve a belső lemezre / Copy saved to disk: $TARGET_FILE"
+                        SAVED_TO_INTERNAL=1
+                    fi
+                    find "$mount_point/Users" -maxdepth 2 -type d -name "Desktop" 2>/dev/null | while read -r dtop; do
+                        if [ -w "$dtop" ]; then
+                            cp "$OUT_FILE" "$dtop/Gep_Diagnosztika_es_Kulcsok.txt" 2>/dev/null || true
+                        fi
+                    done
                 fi
-            done
-        fi
+            fi
+        done
     fi
-done
+fi
 
 if [ "$SAVED_TO_INTERNAL" -eq 0 ]; then
-    echo "[i] Nincs elérhető belső lemez / No internal writable partition available."
+    if [ "$COPY_TO_DISK" -eq 0 ]; then
+        echo "[i] Biztonsági alapértelmezés: belső lemezre írás kihagyva (--copy-to-disk nélkül)."
+        echo "    Safe default: internal disk kept read-only (pass --copy-to-disk to copy report)."
+    else
+        echo "[i] Nincs elérhető biztonságosan írható belső Windows lemez / No safely writable Windows disk found."
+    fi
     echo "    Mentés kizárólag a pendrive-on / Report safely persisted on USB only:"
     echo "    $USB_SAVE_FILE"
 fi
