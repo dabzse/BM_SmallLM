@@ -110,9 +110,14 @@ Under Windows PE, inspection is immediate:
   - **Git / GitHub:** `C:\Users\<User>\.git-credentials` and `.config\gh\hosts.yml`
   - **NPM / SSH / `.env`:** `.npmrc`, `.ssh\id_rsa`, `id_ed25519`, Desktop/Documents project `.env` files.
   *(Automatically scanned and masked by `linux/extract_keys.py`!)*
-- **Game CD-keys:**
-  - **EA Games:** `Electronic Arts\EA Games\<Game>\ergc` -> `(Default)` value.
-  - **Ubisoft / LucasArts / Activision:** `SOFTWARE\<Publisher>\<Game>\Registration` or `Serial`.
+- **Game CD-keys (`WOW6432Node` + `NTUSER.DAT` supported via pure-Python `regf` parser):**
+  - **EA Games (`Need for Speed`, `Battlefield`, `Sims`, `FIFA`, `C&C`):** `SOFTWARE\[WOW6432Node\]Electronic Arts\EA Games\<Game>\ergc` or `EA GAMES\<Game>\ergc` -> `(Default)` value.
+  - **Ubisoft / LucasArts / Activision / Bethesda / Rockstar / Bohemia Interactive:** `SOFTWARE\[WOW6432Node\]<Publisher>\<Game>` (`Registration`, `Serial`, `CODKey`, `CDKey`, `KEY`).
+  - **Steam:** `Valve\Steam` + `Steam\config\loginusers.vdf` / `libraryfolders.vdf` *(account names and library folders)*.
+- **Common utilities, remote tools & pre-format backup alerts:**
+  - **Hard Disk Sentinel / AIDA64 / IDM / VMware / Autodesk:** `HDSentinel.key`, `AIDA64\pkey.txt`, `NTUSER.DAT\Software\DownloadManager` (`Serial`), `VMware` license files, `Autodesk\Adlm\*.pit`.
+  - **AnyDesk / TeamViewer / FTP / VPN:** `ProgramData\AnyDesk\service.conf` (`AnyDesk ID`), `TeamViewer` (`ClientID`), FileZilla (`sitemanager.xml`), `WinSCP.ini`, PuTTY/WinSCP `NTUSER.DAT` sessions, `.ovpn`, WireGuard `.conf`.
+  - **Pre-format safety reminders:** KeePass vaults (`*.kdbx`), Thunderbird profiles, Outlook `*.pst` archives, Electrum wallets, and `.gnupg`.
 - **Nero Burning ROM:**
   - `SOFTWARE\Ahead\Nero - Burning ROM\Info` -> `Serial<Version>`
 - **Total Commander & WinRAR:**
@@ -125,8 +130,8 @@ Under Windows PE, inspection is immediate:
 
 ## 5. Automated hive backup & custom key search
 
-1. **Raw hive backup (`BM_SmallLM/saves/SOFTWARE_hive.bak`):** When `linux/triage.sh` detects a Windows partition, `extract_keys.py` copies the raw `SOFTWARE` hive (~40–90 MB) to the USB drive so you can inspect anything later at home via `regedit` (*Load Hive*).
-2. **Custom string search (`extract_keys.py`):** Zero third-party dependencies, standard Python 3:
+1. **Raw hive backup (`BM_SmallLM/saves/SOFTWARE_hive.bak`):** When `linux/triage.sh` detects a Windows partition (without `--no-secrets`), `extract_keys.py` copies the raw `SOFTWARE` hive (~40–90 MB) to the USB drive so you can inspect anything later at home via `regedit` (*Load Hive*).
+2. **Structured `regf` traversal & custom search (`extract_keys.py`):** Zero third-party dependencies, standard Python 3 — walks real `regf` trees across `SOFTWARE` (`WOW6432Node` included) and `Users\*\NTUSER.DAT`, plus heuristic search:
 
 ```bash
 # General scan and automatic backup:

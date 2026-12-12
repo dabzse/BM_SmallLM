@@ -159,10 +159,19 @@ Egy összeomlott fejlesztői gépen a legértékesebb dolgok a mentett API kulcs
 
 ### 5. Játékok CD-kulcsai
 
-- **Electronic Arts játékok:** `Electronic Arts\EA Games\<Játék neve>\ergc` -> a `(Default)` értéke maga a CD-kulcs kötőjelek nélkül.
-- **Ubisoft / LucasArts / Activision:** `SOFTWARE\<Kiadó>\<Játék>\Registration` vagy `Serial`.
+- **Electronic Arts játékok (`Need for Speed`, `Battlefield`, `Sims`, `FIFA`, `C&C`):** `SOFTWARE\[WOW6432Node\]Electronic Arts\EA Games\<Játék>\ergc` vagy `SOFTWARE\[WOW6432Node\]EA GAMES\<Játék>\ergc` -> a `(Default)` értéke maga a CD-kulcs *(az `extract_keys.py` a valódi `regf` hive-bejáróval közvetlenül kiolvassa a `SOFTWARE` és `NTUSER.DAT` kaptárból is)*.
+- **Ubisoft / LucasArts / Activision / Bethesda / Rockstar / Bohemia Interactive:** `SOFTWARE\[WOW6432Node\]<Kiadó>\<Játék>` (`Registration`, `Serial`, `CODKey`, `CDKey`, `KEY`).
+- **Steam:** `SOFTWARE\[WOW6432Node\]Valve\Steam` + `Steam\config\loginusers.vdf` / `libraryfolders.vdf` *(bejelentkezett fióknév és könyvtárútvonalak)*.
 
-### 6. Wi-Fi jelszavak megmentése a gépről
+### 6. Elterjedt segédprogramok és formázás előtti „mentendő” fájlok
+
+Az `extract_keys.py` az alábbi gyakoribb programkulcsokat, távoli elérési adatokat és veszélyeztetett felhasználói profilokat is listázza újratelepítés előtt:
+
+- **Hard Disk Sentinel / AIDA64 / IDM / VMware / Autodesk:** `HDSentinel.key`, `AIDA64\pkey.txt`, `NTUSER.DAT\Software\DownloadManager` (`Serial`), `VMware` licencek, `ProgramData\Autodesk\Adlm\*.pit`.
+- **AnyDesk / TeamViewer / FTP / VPN:** `ProgramData\AnyDesk\service.conf` (`AnyDesk ID`), `TeamViewer` (`ClientID`), FileZilla (`sitemanager.xml`), `WinSCP.ini`, PuTTY/WinSCP `NTUSER.DAT` sessionök, OpenVPN `.ovpn`, WireGuard `.conf`.
+- **Formázás előtti figyelmeztetés (`preformat_backup_alerts`):** KeePass jelszószéfek (`*.kdbx`), Thunderbird profilok, helyi Outlook `*.pst` fájlok, Electrum tárcák és `.gnupg` útvonalak.
+
+### 7. Wi-Fi jelszavak megmentése a gépről
 
 A Windows nem a registryben, hanem XML fájlokban tárolja a mentett Wi-Fi hálózatokat:
 
@@ -171,13 +180,13 @@ A Windows nem a registryben, hanem XML fájlokban tárolja a mentett Wi-Fi hál�
 
 ---
 
-## 7. Automatius hive-mentés és egyedi keresés a csomagunkkal
+## 8. Automatikus hive-mentés és egyedi keresés a csomagunkkal
 
 Hogy semmilyen kulcs ne vesszen el akkor sem, ha nincs a fenti listában:
 
 ### A) Automatikus nyers kaptár-mentés a pendrive-ra
 
-Amikor a `linux/triage.sh` Windows partíciót talál, automatikusan átmásolja a teljes nyers bináris `SOFTWARE` fájlt a pendrive-ra:
+Amikor a `linux/triage.sh` Windows partíciót talál (`--no-secrets` nélküli alap módban), automatikusan átmásolja a teljes nyers bináris `SOFTWARE` fájlt a pendrive-ra:
 `BM_SmallLM/saves/SOFTWARE_hive.bak`
 
 - **Miért ez a legjobb megoldás?**
@@ -193,11 +202,11 @@ python3 linux/extract_keys.py /mnt/windows --search soundforge
 python3 linux/extract_keys.py /mnt/windows --search webuilder
 ```
 
-A script végigpásztázza a teljes bináris kaptárat, és kiírja az adott programnévhez tartozó környezetet, útvonalakat és bejegyzéseket!
+A script mindkét módszerrel dolgozik: valódi `regf` bináris fa-bejárással (`SOFTWARE` + `WOW6432Node` + `Users\*\NTUSER.DAT`) kiolvassa a tárolt értékeket, emellett szöveges kereséssel is átpásztázza a nyers kaptárat!
 
 ---
 
-## 8. Miért az USB `saves/datetime.txt` mappájába mentünk MINDIG?
+## 9. Miért az USB `saves/datetime.txt` mappájába mentünk MINDIG?
 
 Szervizesként aranyszabály: **soha ne ments a célgép lemezére, ha nem feltétlenül muszáj!**
 
