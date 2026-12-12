@@ -1,5 +1,10 @@
 # BM_SmallLM :: SysAdmin Rescue + offline AI Assistant (100% nyílt forráskódú és ingyenes)
 
+> [!NOTE]
+>
+> - **Eredeti tároló/kódbázis (GitLab):** <https://gitlab.com/dabzse/BM_SmallLM>
+> - **Tükrözött tároló/kódbázis (GitHub):** <https://github.com/dabzse/BM_SmallLM> *(csak olvasásra tükrözve; a fejlesztés, hibajegyek és pull requestek az eredeti GitLab repóban zajlanak)*
+
 Egy offline, bootolható mentőrendszerbe (Ventoy pendrive-ra) tervezett helyi segéd, amely **100%-ban nyílt forráskódú és 200%-ban ingyenes** eszközökre (`Ventoy`, nyílt Linux/DOS mentő-ISO-k, `llama.cpp`, nyílt súlyú GGUF modellek) épül. Képes átnézni a célszámítógép hardveres, firmware és fájlrendszer állapotát, és pontos parancssori tanácsokkal segíti a hibaelhárítást (particionálás, GRUB/UEFI helyreállítás, hálózat, jogosultságok, `tune2fs`, `fsck`, `diskpart`).
 
 ---
@@ -177,12 +182,12 @@ Szervizesként alapszabály, hogy egy beteg gép belső meghajtóját **nem terh
 
 - **Kizárólag a pendrive-ra ment!**
 - A pendrive-on a `saves/` könyvtárba menti az időbélyeges fájlt:
-  `BM_SmallLM/saves/ÉÉÉÉ-HH-NN_ÓÓ-PP-MP.txt` (pl. `saves/2026-11-24_21-45-00.txt`) és a nyers `SOFTWARE_hive.bak` mentést.
-- Az indító script (`run_ai.sh`) csak a cserélhető/USB eszközöket és Ventoy mapper partíciókat kezeli, így a cél-PC belső lemezeit soha nem csatolja fel írásra véletlenül.
+  `BM_SmallLM/saves/ÉÉÉÉ-HH-NN_ÓÓ-PP-MP.txt` (pl. `saves/2026-11-24_21-45-00.txt`) és (ha nincs `--no-secrets`) a nyers `SOFTWARE_hive.bak` mentést.
+- Az indító (`run_ai.sh`) csak a cserélhető/USB eszközöket és Ventoy mapper partíciókat kezeli, a `triage.sh` pedig kizárja a saját mentő pendrive-ot és az USB lemezeket a belső SMART-vizsgálatból, így a cél-PC belső lemezeit alapértelmezés szerint **soha** nem írja.
 
-### Ha a gépben VAN egészséges, írható belső Windows lemez
+### Ha kifejezetten szeretnél másolatot a cél gép belső Windows lemezére (`--copy-to-disk`)
 
-- A pendrive `saves/datetime.txt` fájlján kívül automatikusan elment egy másodlagos másolatot is:
+- Alapértelmezés szerint biztonsági okból csak a pendrive `saves/` mappája kap mentést. Ha a `--copy-to-disk` kapcsolóval kéred (és a meghajtón **nincs** SMART hiba vagy dirty NTFS jelzés!), akkor helyezi el a másolatot itt is:
   - `C:\Gep_Diagnosztika_es_Kulcsok.txt`
   - és a felhasználó Asztalára (`Desktop\Gep_Diagnosztika_es_Kulcsok.txt`).
 
@@ -195,7 +200,8 @@ A fájl elején egy letisztult, **kétnyelvű (HU/EN) Szerviz adatlap** találha
 1. **Gépazonosítók:** Gyártó, pontos modell, gép gyári sorozatszáma (S/N), alaplap és ház sorozatszáma, UUID, leltári szám.
 2. **Firmware és licenc:** BIOS verzió, és a beágyazott gyári **Windows licenckulcs (ACPI MSDM)**.
 3. **Hardver specifikáció:** Processzor, fizikai RAM modulok bontása (slot, órajel, típus DDR3/4/5, gyártó, cikkszám), GPU-k és VRAM kapacitás, fizikai MAC címek.
-4. **Műszaki naplók:** Teljes blokkeszköz lista, partíciók, mély S.M.A.R.T. attribútumok (05, 197, 198, 199, NVMe), fájlrendszer telítettség / dirty bitek és kritikus kernel hibák.
+4. **Műszaki naplók:** Teljes blokkeszköz lista, partíciók, mély S.M.A.R.T. attribútumok (05, 197, 198, 199, NVMe), fájlrendszer telítettség / dirty bitek, Windows `SrtTrail.txt` boot-javítási napló, felcsatolt Linux `/etc/fstab` UUID ellenőrzés és deduplikált `dmesg` hibák.
+5. **Tömörített és maszkolt AI-kontextus:** Míg a pendrive-on megmarad a teljes adatlap, az AI (`llama-cli`) egy tömörített, termékkulcsoktól maszkolt (`[REDACTED_FOR_AI]`) kivonatot kap, hogy `2048`–`8192` tokenes ablakban is maradjon hely a beszélgetésre.
 
 ---
 
@@ -204,9 +210,9 @@ A fájl elején egy letisztult, **kétnyelvű (HU/EN) Szerviz adatlap** találha
 - **Hardverhez igazított modellválasztás (6 mp-es interaktív menüvel):**
   - **< 2.5 GB RAM (öreg gépek, netbookok):** Automatikusan a **SmolLM2-360M** vagy **Qwen2.5-0.5B** vészhelyzeti mikromodellt ajánlja *(megjegyzés: 0.5B–1.5B méretben a magyar nyelvtan gyengébb — ezen a szinten célszerűbb angolul vagy rövid parancsokra kérdezni; a `run_ai.sh` / `run_ai.bat` `--repeat-penalty 1.15`-tel akadályozza meg a beragadást)*.
   - **2.5 – 7.5 GB RAM:** Magyar nyelven 4.2+ GB RAM-nál a **Gemma 2 2B**, alatta a **Gemma 3 1B / Llama 3.2 1B** az alapértelmezett ajánlás (vagy választható a Qwen Coder / Qwen 1.5B).
-  - **>= 7.5 GB RAM / >= 4 GB VRAM:** Automatikusan a nagyobb **3B / 4B** (`Llama-3.2-3B-Instruct`, vagy tetszőleges bemásolt 4B-s GGUF, pl. *Gemma-3-4B-it* / *Qwen3-4B*) modellt ajánlja — ez adja a legtisztább magyar válaszokat!
+  - **>= 7.5 GB RAM / >= 4 GB VRAM:** Automatikusan a nagyobb **3B / 4B / 7B / 8B** (14+ GB RAM-nál akár **12B / 14B / 26B MoE** GGUF és `8192` kontextusablak) modellt ajánlja — ez adja a legtisztább magyar és kódolási válaszokat!
 - **GPU gyorsítás és régi CPU-k:**
-  - **Ha van erős GPU (>= 4GB VRAM):** Teljes GPU gyorsítás (`-ngl 99`).
+  - **Ha van erős GPU (>= 4GB VRAM) és működő Vulkan:** Teljes GPU gyorsítás (`-ngl 99`). Nyílt `nouveau` vagy szoftveres `llvmpipe` Vulkan esetén automatikusan stabilabb CPU módra vált (felülbírálható a `--vulkan` kapcsolóval).
   - **32 bites (x86) és No-AVX korlátozás:** A `ggml-org/llama.cpp` hivatalosan nem ad ki előrefordított 32 bites (`i386`/`i686`) Linux vagy Windows binárisokat. Ha 32 bites Linuxon vagy AVX nélküli 64 bites CPU-n (pl. Core 2 Duo) is AI-t szeretnél futtatni, lásd a [BUILD_32BIT.md](BUILD_32BIT.md) fordítási útmutatót (`bin/i686/llama-cli`, `bin/noavx/llama-cli`)! Valódi 32 bites CPU-n a `triage.sh` / `triage.bat` és az `extract_keys.py` természetesen fordítás nélkül is tökéletesen lefut és ment a `saves/`-be.
 - **LM Studio (opcionális, zárt forráskódú freeware GUI):** Nem kötelező (a `llama-cli` 100%-ban nyílt forráskódú), de ha grafikus felületet szeretnél Linux asztalon vagy Windowson, indítható az `lmstudio/` mappából (`https://lmstudio.ai`). **Fontos:** az LM Studio **csak 2-szintes (`models/<kiadó>/<repó>/*.gguf`)** mappából látja a modelleket — a `download_tools.sh` eleve így tölti le (és a régi lapos `.gguf`-okat is automatikusan átteszi ide!), így elég az LM Studio *Models Directory* útvonalát a pendrive `models/` mappájára állítani!
 - **S.M.A.R.T. és fájlrendszer mélyvizsgálat:**
@@ -239,12 +245,15 @@ A script **nem destruktív**: ami már megvan az USB-n (`.gguf` modellek, `bin/l
   - `[3]` (`--skip-bins` / `--models-only`): egyáltalán nem tölt/frissít binárist.
   - `[4]` (`--force-bins`): meglévő `bin/` mappák frissítése is a legújabb kiadásra.
 - **Példa (ha csak 1 új modellt pótolnál meglévő binárisok mellé):** `bash ./setup/download_tools.sh --custom --skip-bins`
+- **Offline ellenőrzés USB-re másolás után:** `bash ./setup/download_tools.sh --list` vagy `--verify` *(ellenőrzi a `.gguf` fejléceket, fájlméreteket és a `llama-cli` futtathatóságát)*.
 
 ### Live Linux alatti használat (100% nyílt forráskód — Fedora, Debian, Arch, SystemRescue, stb.)
 
 ```bash
 bash /ahol_csatolva_van/BM_SmallLM/linux/run_ai.sh
 ```
+
+Hasznos kapcsolók vészhelyzetben (`--help` listázza az összest): `--hu` / `--en`, `--fast`, `--fresh`, `--skip-triage`, `--cpu`, `--model <minta>`, `--analyze <naplófájl>`, `--copy-to-disk`, `--no-secrets`.
 
 ### (Opcionális) Windows / Hiren's BootCD PE x64 / pre-PE & ReactOS alatt
 

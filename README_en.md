@@ -1,5 +1,10 @@
 # BM_SmallLM :: SysAdmin Rescue + offline AI Assistant (100% open-source & free)
 
+> [!NOTE]
+>
+> - **Original repo (GitLab):** <https://gitlab.com/dabzse/BM_SmallLM>
+> - **Mirror repo (GitHub):** <https://github.com/dabzse/BM_SmallLM> *(read-only mirror; primary development, issues, and pull requests belong on GitLab)*
+
 An offline, bootable rescue assistant designed for Ventoy USB drives. Built around **100% open-source and 200% free** tooling (`Ventoy`, open-source rescue Linux/DOS ISOs, `llama.cpp`, and open-weight GGUF models), it analyzes the target machine's hardware, firmware, partitions, and filesystem health, providing concise recovery syntax (partitioning, GRUB/UEFI restoration, boot repair, networking, permissions, `tune2fs`, `fsck`, `diskpart`).
 
 ---
@@ -173,16 +178,16 @@ Golden rule in on-site diagnostics: **never rely on writing to a malfunctioning 
 - **Physically failing sectors (S.M.A.R.T. 05 / 197):** If bad sectors (`Reallocated` or `Pending`) exist, writing to the drive before cloning with `ddrescue` must be strictly avoided.
 - **Read-only (`ro`) mounts (Windows Fast Startup / Hibernation):** Windows systems with `hiberfil.sys` lock NTFS to read-only under Linux; forcing writes risks data loss.
 
-### If the machine has NO writable / safe internal disk
+### If the machine has NO writable / safe internal disk (Default safe behavior)
 
 - **Saved strictly to the USB drive!**
 - Reports are persisted to the USB `saves/` folder:
-  `BM_SmallLM/saves/YYYY-MM-DD_HH-MM-SS.txt` (e.g., `saves/2026-11-24_21-45-00.txt`) alongside `SOFTWARE_hive.bak`.
-- `run_ai.sh` safely probes mounted Live/Ventoy paths, Ventoy mapper devices (`/dev/dm-*`), and removable USB partitions only — never mounting internal target disks read-write by accident.
+  `BM_SmallLM/saves/YYYY-MM-DD_HH-MM-SS.txt` (e.g., `saves/2026-11-24_21-45-00.txt`) alongside `SOFTWARE_hive.bak` (unless `--no-secrets` is passed).
+- `run_ai.sh` safely probes mounted Live/Ventoy paths, Ventoy mapper devices (`/dev/dm-*`), and removable USB partitions only, while `triage.sh` excludes the rescue USB and removable drives from internal disk S.M.A.R.T. checks — never writing to client disks by default.
 
-### If the target machine has a healthy, writable Windows drive
+### Copying to an internal Windows drive (opt-in `--copy-to-disk`)
 
-- Along with the primary USB `saves/datetime.txt` file, a secondary copy is also placed on the internal disk:
+- By default, internal target drives are left untouched. When `--copy-to-disk` is explicitly passed **and** no S.M.A.R.T. errors or dirty filesystems are detected, a secondary copy is also placed on:
   - `C:\Gep_Diagnosztika_es_Kulcsok.txt`
   - And on the user's desktop: `Desktop\Gep_Diagnosztika_es_Kulcsok.txt`.
 
@@ -200,7 +205,8 @@ The top of the file contains a clean **bilingual service sheet (HU/EN)** suitabl
    - SATA cable issues: Attribute 199 (`UDMA_CRC_Error_Count`).
    - NVMe health: Available Spare, Percentage Used, Media & Data Integrity Errors.
    - Filesystem capacity: Warnings when any partition is $\ge 95\%$ full, with `tune2fs -m 1` quick-recovery advice.
-   - Filesystem integrity: NTFS dirty bit detection and ext4 state verification.
+   - Filesystem integrity: NTFS dirty bit detection, ext4 state verification, Windows `SrtTrail.txt` startup repair logs, and mounted Linux `/etc/fstab` UUID checks.
+5. **Concise & redacted AI prompt context:** While the USB report stores full details, the AI receives a condensed summary with license/API keys masked (`[REDACTED_FOR_AI]`) so small context windows (`2048`–`8192` tokens) keep plenty of room for Q&A.
 
 ---
 
@@ -209,9 +215,9 @@ The top of the file contains a clean **bilingual service sheet (HU/EN)** suitabl
 - **Automatic RAM & GPU adaptation (with 6s interactive menu):**
   - **< 2.5 GB RAM (ancient PCs, netbooks):** Recommends **SmolLM2-360M** (~271 MB) or **Qwen2.5-0.5B** *(note: `run_ai.sh` / `run_ai.bat` enforce `--repeat-penalty 1.15 --repeat-last-n 128` to prevent infinite loop stalls on tiny 0.5B models)*.
   - **2.5 – 7.5 GB RAM:** Defaults to **Llama-3.2-1B** (English) or **Gemma 2 2B / Gemma 3 1B** (Hungarian at >= 4.2 GB RAM), with Qwen Coder selectable.
-  - **$\ge$ 7.5 GB RAM / $\ge$ 4 GB VRAM:** Recommends **Llama-3.2-3B-Instruct** (or any custom 4B GGUF such as *Gemma-3-4B-it* / *Qwen3-4B*) for maximum reasoning & multilingual quality.
+  - **$\ge$ 7.5 GB RAM / $\ge$ 4 GB VRAM:** Recommends **3B / 4B / 7B / 8B** models (and at $\ge$ 14 GB RAM prioritizes **12B / 14B / 26B MoE** GGUFs with an `8192`-token context window) for maximum reasoning & multilingual quality.
 - **GPU acceleration & 32-bit note:**
-  - Full GPU layer offloading (`-ngl 99`) when NVIDIA/Vulkan GPU has $\ge$ 4 GB VRAM.
+  - Full GPU layer offloading (`-ngl 99`) when real hardware Vulkan/NVIDIA driver is active ($\ge$ 4 GB VRAM); automatically falls back to CPU if `nouveau` or software `llvmpipe` Vulkan is detected (override with `--vulkan`).
   - **32-bit (x86) & No-AVX limitation:** `ggml-org/llama.cpp` does not release prebuilt 32-bit (`i386`/`i686`) binaries for either Linux or Windows. To compile a standalone 32-bit or legacy 64-bit No-AVX binary from source (`bin/i686/llama-cli` or `bin/noavx/llama-cli`), see [BUILD_32BIT.md](BUILD_32BIT.md). On truly 32-bit-only CPUs, `triage.sh`, `triage.bat`, and `extract_keys.py` still run out of the box and persist reports to `saves/`.
 - **LM Studio (optional, closed-source freeware GUI):** Not required (`llama-cli` is 100% open-source), but if you want a graphical UI on Live Linux desktop or Windows, run `lmstudio/LM-Studio-x64.AppImage` (`https://lmstudio.ai`). **Note:** LM Studio requires a **2-level `models/<publisher>/<repo>/*.gguf`** layout to detect models — `download_tools.sh` uses this structure automatically (and migrates older flat `.gguf` files cleanly!), so pointing LM Studio's *Models Directory* at `models/` detects every model with zero duplication.
 - **Bilingual interface:**
@@ -242,12 +248,15 @@ The script is **non-destructive**: any `.gguf` models, `bin/llama-*` folders, or
   - `[3]` (`--skip-bins` / `--models-only`): skips all binary downloads/updates completely.
   - `[4]` (`--force-bins`): force-updates all 4 binary folders to the latest release.
 - **Example (add a single missing model without touching existing binaries):** `bash ./setup/download_tools.sh --custom --skip-bins`
+- **Offline verification after copying to USB:** `bash ./setup/download_tools.sh --list` or `--verify` *(checks GGUF headers, file sizes, and binary execution)*.
 
 ### Running under Live Linux (100% open source — Fedora, Debian, Arch, SystemRescue, etc.)
 
 ```bash
 bash /path/to/mounted/USB/BM_SmallLM/linux/run_ai.sh
 ```
+
+Useful emergency flags (`--help` lists all): `--hu` / `--en`, `--fast`, `--fresh`, `--skip-triage`, `--cpu`, `--model <pattern>`, `--analyze <logfile>`, `--copy-to-disk`, `--no-secrets`.
 
 ### (Optional) Running under Windows / Hiren's BootCD PE x64 / pre-PE & ReactOS
 

@@ -2,6 +2,11 @@
 
 [Magyar nyelvű leírás / Hungarian Documentation (README_hu.md)](README_hu.md) | [English Documentation (README_en.md)](README_en.md)
 
+> [!NOTE]
+>
+> * **Original repo / Eredeti tároló/kódbázis (GitLab):** <https://gitlab.com/dabzse/BM_SmallLM>
+> * **Mirror repo / Tükrözött tároló/kódbázis (GitHub):** <https://github.com/dabzse/BM_SmallLM> *(read-only mirror; development, issues, and PRs live on GitLab / a fejlesztés és a hibajegyek a GitLabon történnek)*
+
 ---
 
 ## Quick overview / Gyors áttekintés
