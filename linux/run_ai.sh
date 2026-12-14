@@ -294,19 +294,25 @@ if command -v nvidia-smi >/dev/null 2>&1; then
 fi
 
 if [ -z "$GPU_NAME" ] && command -v lspci >/dev/null 2>&1; then
-    GPU_LINE=$(lspci 2>/dev/null | grep -iE "vga|3d|display" | head -n 1 || true)
-    if [ -n "$GPU_LINE" ]; then
-        GPU_SLOT=$(echo "$GPU_LINE" | cut -d' ' -f1)
-        GPU_NAME=$(echo "$GPU_LINE" | cut -d':' -f3- | sed -e 's/^[ \t]*//')
-        GPU_DETAILS=$(lspci -nnk -s "$GPU_SLOT" 2>/dev/null || true)
-        GPU_DRIVER=$(echo "$GPU_DETAILS" | awk -F':' '/Kernel driver in use:/{print $2}' | xargs | head -n 1 || true)
-        MAX_BAR=$(lspci -v -s "$GPU_SLOT" 2>/dev/null | grep -oE "size=[0-9]+[MG]" | sed 's/size=//' | sort -V | tail -n 1 || echo "")
-        if echo "$MAX_BAR" | grep -q "G"; then
-            VRAM_MB=$(($(echo "$MAX_BAR" | tr -d 'G') * 1024))
-        elif echo "$MAX_BAR" | grep -q "M"; then
-            VRAM_MB=$(echo "$MAX_BAR" | tr -d 'M')
+    while IFS= read -r gpu_line; do
+        [ -n "$gpu_line" ] || continue
+        slot=$(echo "$gpu_line" | cut -d' ' -f1)
+        cand_name=$(echo "$gpu_line" | cut -d':' -f3- | sed -e 's/^[ \t]*//')
+        cand_details=$(lspci -nnk -s "$slot" 2>/dev/null || true)
+        cand_drv=$(echo "$cand_details" | awk -F':' '/Kernel driver in use:/{print $2}' | xargs | head -n 1 || true)
+        max_bar=$(lspci -v -s "$slot" 2>/dev/null | grep -oE "size=[0-9]+[MG]" | sed 's/size=//' | sort -V | tail -n 1 || echo "")
+        cand_mb=0
+        if echo "$max_bar" | grep -q "G"; then
+            cand_mb=$(($(echo "$max_bar" | tr -d 'G') * 1024))
+        elif echo "$max_bar" | grep -q "M"; then
+            cand_mb=$(echo "$max_bar" | tr -d 'M')
         fi
-    fi
+        if [ -z "$GPU_NAME" ] || [ "$cand_mb" -gt "$VRAM_MB" ]; then
+            GPU_NAME="$cand_name"
+            GPU_DRIVER="$cand_drv"
+            VRAM_MB="$cand_mb"
+        fi
+    done < <(lspci 2>/dev/null | grep -iE "^[0-9a-f:.]+ (VGA compatible|3D|Display) controller" || true)
 fi
 
 if [ "$HAS_VULKAN" -eq 1 ]; then

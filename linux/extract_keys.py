@@ -11,6 +11,7 @@ EN: Completely offline, uses only the Python standard library.
 from __future__ import annotations
 
 import glob
+import importlib
 import os
 import re
 import shutil
@@ -18,58 +19,10 @@ import struct
 import sys
 from typing import TypedDict, cast
 
-_API_PATTERNS: list[tuple[str, str]] = [
-    (r"(sk-[a-zA-Z0-9]{20,}|sk-proj-[a-zA-Z0-9-_]{30,})", "OpenAI Key"),
-    (r"(sk-ant-[a-zA-Z0-9-_]{30,})", "Anthropic Claude Key"),
-    (r"(AKIA[0-9A-Z]{16})", "AWS Access Key ID"),
-    (
-        r"(ghp_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9_]{40,})",
-        "GitHub Token",
-    ),
-    (r"(AIza[0-9A-Za-z-_]{35})", "Google Cloud API Key"),
-    (r"(hf_[a-zA-Z0-9]{34})", "HuggingFace Token"),
-]
-
-KNOWN_VENDORS: dict[str, list[bytes]] = {
-    "Embarcadero / CodeGear / Borland (Delphi, C++Builder)": [
-        rb"Embarcadero\\BDS\\[^\x00\r\n]+",
-        rb"CodeGear\\BDS\\[^\x00\r\n]+",
-        rb"CodeGear\\[^\x00\r\n]+",
-        rb"Borland\\Delphi\\[^\x00\r\n]+",
-        rb"Borland\\C\+\+Builder\\[^\x00\r\n]+",
-        rb"Borland\\BDS\\[^\x00\r\n]+",
-    ],
-    "Adobe (Photoshop, Illustrator, Acrobat)": [
-        rb"Adobe\\Photoshop\\[^\x00\r\n]+",
-        rb"Adobe\\Illustrator\\[^\x00\r\n]+",
-        rb"Adobe\\Acrobat\\[^\x00\r\n]+",
-        rb"Adobe\\Registration\\[^\x00\r\n]+",
-    ],
-    "Sony / MAGIX (Sound Forge, Vegas)": [
-        rb"Sony Creative Software\\Sound Forge[^\x00\r\n]+",
-        rb"Sony Creative Software\\Vegas[^\x00\r\n]+",
-        rb"Sonic Foundry\\Sound Forge[^\x00\r\n]+",
-        rb"MAGIX\\Sound Forge[^\x00\r\n]+",
-    ],
-    "Blumentals (WeBuilder, Rapid PHP, HTMLPad)": [
-        rb"Blumentals\\[^\x00\r\n]+",
-    ],
-    "Corel (CorelDRAW, PaintShop Pro)": [
-        rb"Corel\\CorelDRAW\\[^\x00\r\n]+",
-        rb"Corel\\PaintShop[^\x00\r\n]+",
-    ],
-    "Microsoft Visual Studio": [
-        rb"Microsoft\\VisualStudio\\[0-9.]+\\Registration\\[^\x00\r\n]+",
-        rb"Microsoft\\VisualStudio\\[0-9.]+\\Licenses\\[^\x00\r\n]+",
-    ],
-    "Ahead / Nero": [
-        rb"Ahead\\Nero - Burning ROM\\[^\x00\r\n]+",
-        rb"Nero\\Shared\\[^\x00\r\n]+",
-    ],
-    "ACD Systems (ACDSee)": [
-        rb"ACD Systems\\ACDSee\\[^\x00\r\n]+",
-    ],
-}
+if __package__:
+    kp = importlib.import_module(".key_patterns", __package__)
+else:
+    import key_patterns as kp
 
 
 class ScanResults(TypedDict, total=False):
@@ -235,7 +188,7 @@ def _scan_patterns_for_vendor(patterns: list[bytes], data: bytes) -> list[str]:
 def _extract_vendor_matches(data: bytes) -> dict[str, list[str]]:
     """Kinyeri az ismert szoftvergyártók bejegyzéseit."""
     vendor_matches: dict[str, list[str]] = {}
-    for vendor, patterns in KNOWN_VENDORS.items():
+    for vendor, patterns in kp.KNOWN_VENDORS.items():
         found = _scan_patterns_for_vendor(patterns, data)
         if found:
             vendor_matches[vendor] = found[:5]
@@ -283,6 +236,18 @@ class RegHive:
         raw = nk[0x4C : 0x4C + nlen]
         return self._decode_name(raw, bool(flags & 0x0020))
 
+    @staticmethod
+    def _read_u32_entries(
+        cell: bytes, count: int, stride: int
+    ) -> list[int]:
+        out: list[int] = []
+        for i in range(count):
+            off = 4 + i * stride
+            if off + 4 > len(cell):
+                break
+            out.append(struct.unpack_from("<I", cell, off)[0])
+        return out
+
     def _iter_subkey_offs(
         self, list_off: int, depth: int = 0
     ) -> list[int]:
@@ -293,27 +258,16 @@ class RegHive:
             return []
         sig = cell[:2]
         count = struct.unpack_from("<H", cell, 0x02)[0]
-        out: list[int] = []
         if sig in (b"lf", b"lh"):
-            for i in range(count):
-                off = 4 + i * 8
-                if off + 4 > len(cell):
-                    break
-                out.append(struct.unpack_from("<I", cell, off)[0])
-        elif sig == b"li":
-            for i in range(count):
-                off = 4 + i * 4
-                if off + 4 > len(cell):
-                    break
-                out.append(struct.unpack_from("<I", cell, off)[0])
-        elif sig == b"ri":
-            for i in range(count):
-                off = 4 + i * 4
-                if off + 4 > len(cell):
-                    break
-                sub_off = struct.unpack_from("<I", cell, off)[0]
+            return self._read_u32_entries(cell, count, 8)
+        if sig == b"li":
+            return self._read_u32_entries(cell, count, 4)
+        if sig == b"ri":
+            out: list[int] = []
+            for sub_off in self._read_u32_entries(cell, count, 4):
                 out.extend(self._iter_subkey_offs(sub_off, depth + 1))
-        return out
+            return out
+        return []
 
     def get_subkeys(self, nk_off: int) -> list[tuple[str, int]]:
         """Visszaadja egy kulcs alkulcsait (név, cell_offset) párokként."""
@@ -406,29 +360,54 @@ class RegHive:
             return raw[:24].hex().upper() + "..."
         return raw.decode("latin-1", errors="ignore").strip("\x00 ").strip()
 
+    def _match_subkeys_for_node(
+        self, prefix: str, off: int, seg_l: str, remaining: int
+    ) -> list[tuple[str, int]]:
+        matched: list[tuple[str, int]] = []
+        for cname, coff in self.get_subkeys(off):
+            if seg_l not in ("*", cname.lower()):
+                continue
+            full = f"{prefix}\\{cname}" if prefix else cname
+            matched.append((full, coff))
+            if len(matched) >= remaining:
+                break
+        return matched
+
     def find_paths(
         self, segments: list[str], start_off: int | None = None
     ) -> list[tuple[str, int]]:
         """Wildcard-os (*) útvonalkeresés a hive-fában (kis/nagybetű független)."""
         if self.root_off is None:
             return []
-        cur = [( "", self.root_off if start_off is None else start_off )]
+        cur = [("", self.root_off if start_off is None else start_off)]
         for seg in segments:
             nxt: list[tuple[str, int]] = []
             seg_l = seg.lower()
             for prefix, off in cur:
-                for cname, coff in self.get_subkeys(off):
-                    if seg_l == "*" or cname.lower() == seg_l:
-                        full = f"{prefix}\\{cname}" if prefix else cname
-                        nxt.append((full, coff))
-                        if len(nxt) >= 120:
-                            break
-                if len(nxt) >= 120:
+                rem = 120 - len(nxt)
+                if rem <= 0:
                     break
+                nxt.extend(
+                    self._match_subkeys_for_node(prefix, off, seg_l, rem)
+                )
             cur = nxt
             if not cur:
                 break
         return cur
+
+
+def _format_node_values(
+    hive: RegHive, nk_off: int, want_lower: set[str]
+) -> list[str]:
+    """Kiválasztja és szöveggé alakítja egy kulcs releváns értékeit."""
+    picked: list[str] = []
+    for vname, (vtype, raw) in hive.get_values(nk_off).items():
+        if want_lower and vname.lower() not in want_lower:
+            continue
+        txt = hive.format_value(vtype, raw)
+        if txt and len(txt) <= 120:
+            picked.append(f"{vname}={txt}")
+    return picked
 
 
 def _query_software_paths(
@@ -439,117 +418,54 @@ def _query_software_paths(
 ) -> list[str]:
     """Lekérdez több útvonalat (WOW6432Node-ot is!) strukturáltan."""
     results: list[str] = []
-    expanded: list[list[str]] = []
-    for p in paths:
-        expanded.append(p)
-        expanded.append(["WOW6432Node", *p])
-
+    expanded = [
+        cand for p in paths for cand in (p, ["WOW6432Node", *p])
+    ]
     want_lower = {w.lower() for w in want_names}
+    tag = f"{prefix_label}: " if prefix_label else ""
+
     for path_segs in expanded:
         for full_path, nk_off in hive.find_paths(path_segs):
-            vals = hive.get_values(nk_off)
-            picked: list[str] = []
-            for vname, (vtype, raw) in vals.items():
-                if not want_lower or vname.lower() in want_lower:
-                    txt = hive.format_value(vtype, raw)
-                    if txt and len(txt) <= 120:
-                        picked.append(f"{vname}={txt}")
-            if picked:
-                tag = f"{prefix_label}: " if prefix_label else ""
-                entry = f"{tag}{full_path} -> " + ", ".join(picked[:5])
-                if entry not in results:
-                    results.append(entry)
+            picked = _format_node_values(hive, nk_off, want_lower)
+            if not picked:
+                continue
+            entry = f"{tag}{full_path} -> " + ", ".join(picked[:5])
+            if entry not in results:
+                results.append(entry)
     return results
+
+
+def _decode_digital_ids_from_node(hive: RegHive, nk_off: int) -> list[str]:
+    """Kiolvas és dekódol minden DigitalProductId értéket egy kulcsból."""
+    keys: list[str] = []
+    for vname, (_vt, raw) in hive.get_values(nk_off).items():
+        if "digitalproductid" not in vname.lower() or len(raw) < 67:
+            continue
+        k = decode_digital_product_id(raw)
+        if k and k not in keys:
+            keys.append(k)
+    return keys
+
+
+def _collect_digital_ids(
+    hive: RegHive, paths: list[list[str]]
+) -> list[str]:
+    """Összegyűjti a DigitalProductId kulcsokat a megadott útvonalakról."""
+    keys: list[str] = []
+    for p in paths:
+        for _fp, off in hive.find_paths(p):
+            for k in _decode_digital_ids_from_node(hive, off):
+                if k not in keys:
+                    keys.append(k)
+    return keys
 
 
 def _extract_structured_software(hive: RegHive) -> dict[str, list[str]]:
     """Strukturált Windows/Office, játék és alkalmazáskulcsok kiolvasása."""
-    win_keys: list[str] = []
-    office_keys: list[str] = []
-
-    for p in [
-        ["Microsoft", "Windows NT", "CurrentVersion"],
-        ["Microsoft", "Windows NT", "CurrentVersion", "DefaultProductKey"],
-    ]:
-        for _fp, off in hive.find_paths(p):
-            for vname, (_vt, raw) in hive.get_values(off).items():
-                if "digitalproductid" in vname.lower() and len(raw) >= 67:
-                    k = decode_digital_product_id(raw)
-                    if k and k not in win_keys:
-                        win_keys.append(k)
-
-    for _fp, off in hive.find_paths(
-        ["Microsoft", "Office", "*", "Registration", "*"]
-    ) + hive.find_paths(
-        ["WOW6432Node", "Microsoft", "Office", "*", "Registration", "*"]
-    ):
-        for vname, (_vt, raw) in hive.get_values(off).items():
-            if "digitalproductid" in vname.lower() and len(raw) >= 67:
-                k = decode_digital_product_id(raw)
-                if k and k not in office_keys:
-                    office_keys.append(k)
-
-    game_paths: list[list[str]] = [
-        ["Electronic Arts", "EA Games", "*", "ergc"],
-        ["Electronic Arts", "*", "ergc"],
-        ["EA GAMES", "*", "ergc"],
-        ["Electronic Arts", "EA Games", "*"],
-        ["Ubisoft", "*", "*"],
-        ["Ubisoft", "*"],
-        ["Activision", "*"],
-        ["LucasArts", "*", "*"],
-        ["Bethesda Softworks", "*"],
-        ["Rockstar Games", "*"],
-        ["Bohemia Interactive", "*"],
-        ["Bohemia Interactive Studio", "*"],
-        ["Valve", "Steam"],
-    ]
-    game_vals = {
-        "(default)",
-        "cdkey",
-        "codkey",
-        "serial",
-        "productkey",
-        "key",
-        "registration",
-        "autologinuser",
-        "steampath",
-        "lastgamenameused",
-    }
-    game_keys = _query_software_paths(hive, game_paths, game_vals)
-
-    app_paths: list[list[str]] = [
-        ["Adobe", "Photoshop", "*", "Registration"],
-        ["Adobe", "*", "*", "Registration"],
-        ["Embarcadero", "BDS", "*", "Registration"],
-        ["CodeGear", "BDS", "*", "Registration"],
-        ["Borland", "Delphi", "*", "Registration"],
-        ["Corel", "CorelDRAW", "*"],
-        ["Sony Creative Software", "*", "*", "License"],
-        ["MAGIX", "*", "License"],
-        ["VMware, Inc.", "VMware Workstation", "*"],
-        ["VMware, Inc.", "VMware Player", "*"],
-        ["Autodesk", "AutoCAD", "*", "*"],
-        ["TeamViewer"],
-        ["TeamViewer", "*"],
-        ["Internet Download Manager"],
-        ["Ahead", "Nero - Burning ROM", "Info"],
-        ["ACD Systems", "ACDSee", "*"],
-    ]
-    app_vals = {
-        "serial",
-        "serialnumber",
-        "licensekey",
-        "regkey",
-        "productkey",
-        "clientid",
-        "fname",
-        "email",
-        "name",
-        "company",
-        "productname",
-    }
-    app_keys = _query_software_paths(hive, app_paths, app_vals)
+    win_keys = _collect_digital_ids(hive, kp.WIN_KEY_PATHS)
+    office_keys = _collect_digital_ids(hive, kp.OFFICE_KEY_PATHS)
+    game_keys = _query_software_paths(hive, kp.GAME_PATHS, kp.GAME_VALS)
+    app_keys = _query_software_paths(hive, kp.APP_PATHS, kp.APP_VALS)
 
     return {
         "win_keys": win_keys,
@@ -557,6 +473,59 @@ def _extract_structured_software(hive: RegHive) -> dict[str, list[str]]:
         "game_keys": game_keys[:25],
         "software_registry_keys": app_keys[:25],
     }
+
+
+def _mask_secret(val: str) -> str:
+    """Maszkol egy API kulcsot biztonságos megjelenítéshez."""
+    if len(val) > 14:
+        return val[:8] + "..." + val[-4:]
+    return val[:4] + "..."
+
+
+def _match_api_label(val: str) -> str | None:
+    """Visszaadja az illeszkedő API kulcs típusát, vagy None-t."""
+    for pat, label in kp.API_PATTERNS:
+        if re.search(pat, val):
+            return label
+    return None
+
+
+def _scan_ntuser_env(hive: RegHive, user_name: str) -> list[str]:
+    """Kinyeri a maszkolt API kulcsokat az NTUSER.DAT Environment ágból."""
+    api_hits: list[str] = []
+    for _fp, env_off in hive.find_paths(["Environment"]):
+        for vname, (vtype, raw) in hive.get_values(env_off).items():
+            val = hive.format_value(vtype, raw)
+            label = _match_api_label(val) if val else None
+            if not label:
+                continue
+            entry = (
+                f"{label} (NTUSER[{user_name}]\\"
+                + f"Environment\\{vname} -> {_mask_secret(val)})"
+            )
+            if entry not in api_hits:
+                api_hits.append(entry)
+    return api_hits
+
+
+def _scan_single_ntuser(nt_path: str) -> tuple[list[str], list[str]]:
+    """Feldolgoz egyetlen NTUSER.DAT fájlt."""
+    try:
+        with open(nt_path, "rb") as f:
+            hive = RegHive(f.read())
+    except OSError:
+        return [], []
+    if hive.root_off is None:
+        return [], []
+    user_name = os.path.basename(os.path.dirname(nt_path))
+    hits = _query_software_paths(
+        hive,
+        kp.NTUSER_PATHS,
+        kp.NTUSER_VALS,
+        prefix_label=f"User[{user_name}]",
+    )
+    apis = _scan_ntuser_env(hive, user_name)
+    return hits, apis
 
 
 def _scan_ntuser_hives(win_root: str) -> tuple[list[str], list[str]]:
@@ -568,57 +537,13 @@ def _scan_ntuser_hives(win_root: str) -> tuple[list[str], list[str]]:
         must_be_file=True,
     )
     for nt_path in ntuser_files:
-        user_name = os.path.basename(os.path.dirname(nt_path))
-        try:
-            with open(nt_path, "rb") as f:
-                hive = RegHive(f.read())
-        except OSError:
-            continue
-        if hive.root_off is None:
-            continue
-
-        user_paths: list[list[str]] = [
-            ["Software", "DownloadManager"],
-            ["Software", "Electronic Arts", "*", "ergc"],
-            ["Software", "Electronic Arts", "EA Games", "*", "ergc"],
-            ["Software", "EA GAMES", "*", "ergc"],
-            ["Software", "Martin Prikryl", "WinSCP 2", "Sessions", "*"],
-            ["Software", "SimonTatham", "PuTTY", "Sessions", "*"],
-        ]
-        user_vals = {
-            "(default)",
-            "serial",
-            "fname",
-            "lname",
-            "email",
-            "hostname",
-            "username",
-            "cdkey",
-        }
-        for hit in _query_software_paths(
-            hive, user_paths, user_vals, prefix_label=f"User[{user_name}]"
-        ):
-            if hit not in findings:
-                findings.append(hit)
-
-        for _fp, env_off in hive.find_paths(["Environment"]):
-            for vname, (vtype, raw) in hive.get_values(env_off).items():
-                val = hive.format_value(vtype, raw)
-                if not val:
-                    continue
-                for pat, label in _API_PATTERNS:
-                    if re.search(pat, val):
-                        masked = (
-                            val[:8] + "..." + val[-4:]
-                            if len(val) > 14
-                            else val[:4] + "..."
-                        )
-                        entry = (
-                            f"{label} (NTUSER[{user_name}]\\"
-                            + f"Environment\\{vname} -> {masked})"
-                        )
-                        if entry not in api_hits:
-                            api_hits.append(entry)
+        hits, apis = _scan_single_ntuser(nt_path)
+        for h in hits:
+            if h not in findings:
+                findings.append(h)
+        for a in apis:
+            if a not in api_hits:
+                api_hits.append(a)
     return findings[:25], api_hits
 
 
@@ -694,13 +619,7 @@ def _scan_file_for_api_keys(
     base = os.path.basename(file_path)
     for pat, label in api_patterns:
         for m in re.finditer(pat, content):
-            val = m.group(1)
-            masked = (
-                val[:8] + "..." + val[-4:]
-                if len(val) > 14
-                else val[:4] + "..."
-            )
-            entry = f"{label} ({base} -> {masked})"
+            entry = f"{label} ({base} -> {_mask_secret(m.group(1))})"
             if entry not in detected:
                 detected.append(entry)
     return detected
@@ -710,7 +629,7 @@ def _extract_api_keys_from_files(cred_files: list[str]) -> list[str]:
     """Kinyeri az API kulcsokat az összes hitelesítő fájlból."""
     all_detected: list[str] = []
     for cred_file in cred_files:
-        for entry in _scan_file_for_api_keys(cred_file, _API_PATTERNS):
+        for entry in _scan_file_for_api_keys(cred_file, kp.API_PATTERNS):
             if entry not in all_detected:
                 all_detected.append(entry)
     return all_detected
@@ -748,224 +667,74 @@ def _find_wifi_profiles(win_root: str) -> list[str]:
     return profiles
 
 
-def _read_anydesk_and_steam(win_root: str) -> list[str]:
-    """Kiolvas AnyDesk azonosítót és Steam fiókneveket konfigurációs fájlokból."""
-    hits: list[str] = []
-    for ad_conf in _find_matching_files(
+def _extract_anydesk_id_from_file(conf_path: str) -> str | None:
+    """Kiolvas egy AnyDesk azonosítót egy konfigurációs fájlból."""
+    try:
+        with open(conf_path, "r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                if line.startswith("ad.anynet.id="):
+                    ad_id = line.split("=", 1)[1].strip()
+                    if ad_id:
+                        return f"AnyDesk ID: {ad_id} ({conf_path})"
+    except OSError:
+        return None
+    return None
+
+
+def _read_anydesk_ids(win_root: str) -> list[str]:
+    """Megkeresi az AnyDesk konfigurációs fájlokban tárolt azonosítókat."""
+    confs = _find_matching_files(
         [
             os.path.join(win_root, "ProgramData", "AnyDesk", "service.conf"),
             os.path.join(win_root, "ProgramData", "AnyDesk", "system.conf"),
         ],
         must_be_file=True,
-    ):
-        try:
-            with open(ad_conf, "r", encoding="utf-8", errors="ignore") as f:
-                for line in f:
-                    if line.startswith("ad.anynet.id="):
-                        ad_id = line.split("=", 1)[1].strip()
-                        if ad_id:
-                            hits.append(f"AnyDesk ID: {ad_id} ({ad_conf})")
-        except OSError:
-            continue
+    )
+    hits: list[str] = []
+    for ad_conf in confs:
+        hit = _extract_anydesk_id_from_file(ad_conf)
+        if hit:
+            hits.append(hit)
+    return hits
 
-    for vdf in _find_matching_files(
+
+def _read_steam_accounts(win_root: str) -> list[str]:
+    """Kiolvas Steam fiókneveket a loginusers.vdf fájlból."""
+    vdfs = _find_matching_files(
         [
             os.path.join(
                 win_root, "Program Files*", "Steam", "config", "loginusers.vdf"
             )
         ],
         must_be_file=True,
-    ):
+    )
+    hits: list[str] = []
+    for vdf in vdfs:
         try:
             with open(vdf, "r", encoding="utf-8", errors="ignore") as f:
                 txt = f.read()
-            accts = re.findall(r'"AccountName"\s+"([^"]+)"', txt)
-            if accts:
-                hits.append(
-                    "Steam fiók(ok) / Account(s): " + ", ".join(accts[:6])
-                )
         except OSError:
             continue
+        accts = re.findall(r'"AccountName"\s+"([^"]+)"', txt)
+        if accts:
+            hits.append(
+                "Steam fiók(ok) / Account(s): " + ", ".join(accts[:6])
+            )
     return hits
+
+
+def _read_anydesk_and_steam(win_root: str) -> list[str]:
+    """Kiolvas AnyDesk azonosítót és Steam fiókneveket konfigurációs fájlokból."""
+    return _read_anydesk_ids(win_root) + _read_steam_accounts(win_root)
 
 
 def find_extra_license_files(win_root: str) -> ExtraFiles:
     """Megkeresi a merevlemezen lévő önálló kulcsfájlokat és hitelesítőket."""
-    slip_patterns = [
-        os.path.join(win_root, "ProgramData", "Embarcadero", "*.slip"),
-        os.path.join(win_root, "ProgramData", "CodeGear", "*.slip"),
-        os.path.join(win_root, "Users", "*", ".borland", "*.slip"),
-        os.path.join(win_root, "Users", "*", ".embarcadero", "*.slip"),
-        os.path.join(win_root, "Users", "*", ".codegear", "*.slip"),
-        os.path.join(
-            win_root,
-            "Users",
-            "*",
-            "AppData",
-            "Roaming",
-            "Embarcadero",
-            "*.slip",
-        ),
-    ]
-
-    jb_patterns = [
-        os.path.join(
-            win_root,
-            "Users",
-            "*",
-            "AppData",
-            "Roaming",
-            "JetBrains",
-            "*",
-            "*.key",
-        ),
-        os.path.join(
-            win_root,
-            "Users",
-            "*",
-            "AppData",
-            "Roaming",
-            "JetBrains",
-            "*",
-            "bl.key",
-        ),
-        os.path.join(
-            win_root,
-            "Users",
-            "*",
-            "AppData",
-            "Roaming",
-            "JetBrains",
-            "*",
-            "cbe.key",
-        ),
-        os.path.join(
-            win_root, "Users", "*", ".IntelliJIdea*", "config", "*.key"
-        ),
-        os.path.join(win_root, "Users", "*", ".WebStorm*", "config", "*.key"),
-        os.path.join(win_root, "Users", "*", ".PhpStorm*", "config", "*.key"),
-        os.path.join(win_root, "Users", "*", ".PyCharm*", "config", "*.key"),
-        os.path.join(win_root, "Users", "*", ".Rider*", "config", "*.key"),
-    ]
-
-    cred_patterns = [
-        os.path.join(win_root, "Users", "*", ".aws", "credentials"),
-        os.path.join(win_root, "Users", "*", ".git-credentials"),
-        os.path.join(win_root, "Users", "*", ".config", "gh", "hosts.yml"),
-        os.path.join(win_root, "Users", "*", ".npmrc"),
-        os.path.join(win_root, "Users", "*", ".ssh", "id_*"),
-    ]
-
-    tc_pats = [
-        os.path.join(win_root, "totalcmd*", "wincmd.key"),
-        os.path.join(win_root, "Program Files*", "totalcmd*", "wincmd.key"),
-        os.path.join(win_root, "Windows", "wincmd.key"),
-    ]
-    rar_pats = [
-        os.path.join(win_root, "Program Files*", "WinRAR", "rarreg.key"),
-        os.path.join(
-            win_root,
-            "Users",
-            "*",
-            "AppData",
-            "Roaming",
-            "WinRAR",
-            "rarreg.key",
-        ),
-    ]
-    blu_pats = [
-        os.path.join(
-            win_root, "Users", "*", "AppData", "Roaming", "Blumentals", "*"
-        ),
-        os.path.join(win_root, "Program Files*", "Blumentals*", "*license*"),
-    ]
-    sys_tool_pats = [
-        os.path.join(
-            win_root, "Program Files*", "Hard Disk Sentinel", "HDSentinel.key"
-        ),
-        os.path.join(
-            win_root, "Program Files*", "FinalWire", "AIDA64*", "pkey.txt"
-        ),
-        os.path.join(win_root, "ProgramData", "VMware", "*", "license*"),
-        os.path.join(win_root, "ProgramData", "Autodesk", "Adlm", "*.pit"),
-        os.path.join(
-            win_root, "Program Files*", "Steam", "config", "libraryfolders.vdf"
-        ),
-    ]
-    remote_vpn_pats = [
-        os.path.join(
-            win_root,
-            "Users",
-            "*",
-            "AppData",
-            "Roaming",
-            "FileZilla",
-            "sitemanager.xml",
-        ),
-        os.path.join(
-            win_root,
-            "Users",
-            "*",
-            "AppData",
-            "Roaming",
-            "FileZilla",
-            "recentservers.xml",
-        ),
-        os.path.join(
-            win_root, "Users", "*", "AppData", "Roaming", "WinSCP.ini"
-        ),
-        os.path.join(
-            win_root, "Program Files*", "OpenVPN", "config", "*.ovpn"
-        ),
-        os.path.join(win_root, "Users", "*", "OpenVPN", "config", "*.ovpn"),
-        os.path.join(win_root, "ProgramData", "WireGuard", "*.conf"),
-        os.path.join(win_root, "Users", "*", ".kube", "config"),
-        os.path.join(win_root, "Users", "*", ".docker", "config.json"),
-    ]
-    preformat_pats = [
-        os.path.join(win_root, "Users", "*", "Documents", "*.kdbx"),
-        os.path.join(win_root, "Users", "*", "Documents", "*", "*.kdbx"),
-        os.path.join(win_root, "Users", "*", "Desktop", "*.kdbx"),
-        os.path.join(
-            win_root,
-            "Users",
-            "*",
-            "AppData",
-            "Roaming",
-            "Thunderbird",
-            "Profiles",
-            "*",
-        ),
-        os.path.join(
-            win_root, "Users", "*", "Documents", "Outlook Files", "*.pst"
-        ),
-        os.path.join(
-            win_root,
-            "Users",
-            "*",
-            "AppData",
-            "Local",
-            "Microsoft",
-            "Outlook",
-            "*.pst",
-        ),
-        os.path.join(
-            win_root,
-            "Users",
-            "*",
-            "AppData",
-            "Roaming",
-            "Electrum",
-            "wallets",
-            "*",
-        ),
-        os.path.join(win_root, "Users", "*", "AppData", "Roaming", "gnupg"),
-    ]
-
-    creds = _find_matching_files(cred_patterns, must_be_file=True)
+    pats = kp.build_extra_file_patterns(win_root)
+    creds = _find_matching_files(pats["creds"], must_be_file=True)
     clean_creds = [f for f in creds if not f.endswith(".pub")]
     sys_tools = _find_matching_files(
-        sys_tool_pats, must_be_file=True
+        pats["sys_tools"], must_be_file=True
     ) + _read_anydesk_and_steam(win_root)
     ntuser_findings, ntuser_apis = _scan_ntuser_hives(win_root)
     all_apis = list(
@@ -973,19 +742,23 @@ def find_extra_license_files(win_root: str) -> ExtraFiles:
     )
 
     return {
-        "totalcmd": _find_matching_files(tc_pats, must_be_file=True),
-        "winrar": _find_matching_files(rar_pats, must_be_file=True),
-        "blumentals": _find_matching_files(blu_pats, must_be_file=False),
-        "embarcadero_slip": _find_matching_files(
-            slip_patterns, must_be_file=True
+        "totalcmd": _find_matching_files(pats["totalcmd"], must_be_file=True),
+        "winrar": _find_matching_files(pats["winrar"], must_be_file=True),
+        "blumentals": _find_matching_files(
+            pats["blumentals"], must_be_file=False
         ),
-        "jetbrains_keys": _find_matching_files(jb_patterns, must_be_file=True),
+        "embarcadero_slip": _find_matching_files(
+            pats["slip"], must_be_file=True
+        ),
+        "jetbrains_keys": _find_matching_files(
+            pats["jetbrains"], must_be_file=True
+        ),
         "system_tools_keys": sys_tools,
         "remote_vpn_configs": _find_matching_files(
-            remote_vpn_pats, must_be_file=True
+            pats["remote_vpn"], must_be_file=True
         ),
         "preformat_backup_alerts": _find_matching_files(
-            preformat_pats, must_be_file=False
+            pats["preformat"], must_be_file=False
         ),
         "user_registry_findings": ntuser_findings,
         "dev_credentials": clean_creds,
@@ -1027,7 +800,26 @@ def locate_windows_hive(
     target_dir: str,
 ) -> tuple[str | None, str | None]:
     """Megkeresi a Windows SOFTWARE kaptárat és a gyökérkönyvtárat."""
-    for root, _dirs, files in os.walk(target_dir):
+    skip_dirs = {
+        "winsxs",
+        "windows.old",
+        "$recycle.bin",
+        "system volume information",
+        "users",
+        "programdata",
+        "program files",
+        "program files (x86)",
+        "recovery",
+        "boot",
+        "perflogs",
+    }
+    base_depth = os.path.abspath(target_dir).rstrip(os.sep).count(os.sep)
+    for root, dirs, files in os.walk(target_dir):
+        cur_depth = os.path.abspath(root).rstrip(os.sep).count(os.sep)
+        if cur_depth - base_depth >= 4:
+            dirs[:] = []
+        else:
+            dirs[:] = [d for d in dirs if d.lower() not in skip_dirs]
         for f in files:
             is_sw = f.lower() == "software"
             is_cfg = "system32" in root.lower() and "config" in root.lower()

@@ -104,7 +104,8 @@ fi
 
 CPU_SUMMARY=$(grep -m 1 "model name" /proc/cpuinfo 2>/dev/null | cut -d':' -f2 | xargs || echo "Ismeretlen CPU")
 RAM_TOTAL=$(awk '/^MemTotal:/{printf "%.1f GiB (%d MB)\n", $2/1048576, $2/1024}' /proc/meminfo 2>/dev/null || free -m 2>/dev/null | awk '/^Mem:/{printf "%d MB\n", $2}' || echo "Ismeretlen")
-GPU_SUMMARY=$(lspci 2>/dev/null | grep -iE "vga|3d|display" | head -n 1 | cut -d':' -f3- | xargs || echo "Integrált / Alaplapi")
+GPU_SUMMARY=$(lspci 2>/dev/null | grep -iE "^[0-9a-f:.]+ (VGA compatible|3D|Display) controller" | cut -d':' -f3- | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | awk 'NF{printf "%s%s", (c++ ? " | " : ""), $0} END{if(c) printf "\n"}' || true)
+[ -n "$GPU_SUMMARY" ] || GPU_SUMMARY="Integrált / Alaplapi"
 PRIMARY_MAC=$(ip -br link show 2>/dev/null | awk '$1!="lo"{print $3; exit}' || true)
 [ -n "$PRIMARY_MAC" ] || PRIMARY_MAC="Nem elérhető / N/A"
 
