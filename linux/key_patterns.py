@@ -12,6 +12,11 @@ KEY_MS = "Microsoft"
 KEY_OFFICE = "Office"
 KEY_WIN_NT = "Windows NT"
 KEY_CUR_VER = "CurrentVersion"
+KEY_CS01 = "ControlSet001"
+KEY_CS02 = "ControlSet002"
+KEY_CTRL = "Control"
+KEY_COMP_NAME = "ComputerName"
+KEY_ENV = "Environment"
 KEY_REG = "Registration"
 KEY_WOW64 = "WOW6432Node"
 KEY_SW = "Software"
@@ -190,6 +195,19 @@ NTUSER_VALS: set[str] = {
     "username",
     "cdkey",
 }
+
+SYSTEM_HOST_PATHS: list[list[str]] = [
+    [KEY_CS01, KEY_CTRL, KEY_COMP_NAME, KEY_COMP_NAME],
+    [KEY_CS02, KEY_CTRL, KEY_COMP_NAME, KEY_COMP_NAME],
+    [KEY_CS01, "Services", "Tcpip", "Parameters"],
+]
+
+SYSTEM_HOST_VALS: set[str] = {"computername", "hostname", "domain"}
+
+SYSTEM_ENV_PATHS: list[list[str]] = [
+    [KEY_CS01, KEY_CTRL, "Session Manager", KEY_ENV],
+    [KEY_CS02, KEY_CTRL, "Session Manager", KEY_ENV],
+]
 
 
 def build_extra_file_patterns(win_root: str) -> dict[str, list[str]]:

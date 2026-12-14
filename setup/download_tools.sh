@@ -37,9 +37,10 @@ Binárisok & eszközök / Binaries & tools:
   --force-bins           Mind a 4 llama-* mappa frissítése / Force update binaries
   --with-lmstudio        LM Studio Linux AppImage letöltése / Download AppImage
 
-Offline ellenőrzés / Offline inspection:
+Offline / állapot ellenőrzés / Inspection & updates:
   --list                 Helyi modellek és binárisok listázása / List local assets
   --verify               Offline épségellenőrzés (GGUF fejléc + bináris futásteszt)
+  --check-updates        Csak olvasásra ellenőrzi a legújabb llama.cpp kiadást
   -h, --help             Súgó / Show this help
 EOF
 }
@@ -134,6 +135,38 @@ run_offline_verify() {
     return 1
 }
 
+run_check_updates() {
+    echo "=== llama.cpp Kiadás Ellenőrzés / Release Version Check ==="
+    local latest_tag=""
+    if command -v curl >/dev/null 2>&1; then
+        latest_tag=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/ggml-org/llama.cpp/releases/latest" 2>/dev/null | sed 's#.*/##' || true)
+    elif command -v wget >/dev/null 2>&1; then
+        latest_tag=$(wget --spider -S "https://github.com/ggml-org/llama.cpp/releases/latest" 2>&1 | grep -i "^[[:space:]]*Location:" | tail -n 1 | awk '{print $2}' | tr -d '\r' | sed 's#.*/##' || true)
+    fi
+    if [ -z "$latest_tag" ] || [ "$latest_tag" = "latest" ]; then
+        echo "[!] Nem sikerült lekérdezni a GitHub legújabb verzióját (offline?)."
+        return 1
+    fi
+    echo "[+] Legújabb upstream kiadás / Latest upstream release: $latest_tag"
+    for v in llama-tux-cpu llama-tux-vulkan; do
+        local b="$BIN_DIR/$v/llama-cli"
+        if [ -s "$b" ]; then
+            local tmp_c="/tmp/bm_chk_$v"
+            rm -rf "$tmp_c" && mkdir -p "$tmp_c"
+            cp -fL "$b" "$tmp_c/llama-cli"
+            find "$BIN_DIR/$v" -maxdepth 1 \( -type f -o -type l \) -name "*.so*" -exec cp -fL {} "$tmp_c/" \; 2>/dev/null || true
+            chmod +x "$tmp_c/llama-cli" 2>/dev/null || true
+            local ver_out
+            ver_out=$(LD_LIBRARY_PATH="$tmp_c:${LD_LIBRARY_PATH:-}" "$tmp_c/llama-cli" --version 2>&1 | head -n 2 | tr '\n' ' ' || echo "ismeretlen")
+            rm -rf "$tmp_c"
+            echo "  [*] Helyi $v: $ver_out"
+        else
+            echo "  [ ] Helyi $v: nincs telepítve / not installed"
+        fi
+    done
+    return 0
+}
+
 MODE=""
 SKIP_BINS=0
 FORCE_BINS=0
@@ -145,6 +178,7 @@ for arg in "$@"; do
         -h|--help) ACTION_MODE="help" ;;
         --list) ACTION_MODE="list" ;;
         --verify) ACTION_MODE="verify" ;;
+        --check-updates) ACTION_MODE="check-updates" ;;
         --models-only|--skip-bins) SKIP_BINS=1 ;;
         --binaries-only|--skip-models) MODE="none" ;;
         --force-bins) FORCE_BINS=1 ;;
@@ -162,6 +196,7 @@ case "$ACTION_MODE" in
     help) show_download_help; exit 0 ;;
     list) run_offline_list; exit 0 ;;
     verify) run_offline_verify; exit $? ;;
+    check-updates) run_check_updates; exit $? ;;
 esac
 
 # HU: 0. Nyelvválasztás / EN: 0. Language selection

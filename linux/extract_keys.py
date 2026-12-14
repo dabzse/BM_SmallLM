@@ -22,7 +22,7 @@ from typing import TypedDict, cast
 if __package__:
     kp = importlib.import_module(".key_patterns", __package__)
 else:
-    import key_patterns as kp
+    import key_patterns as kp  # type: ignore[import-not-found,no-redef]
 
 
 class ScanResults(TypedDict, total=False):
@@ -50,6 +50,7 @@ class ExtraFiles(TypedDict):
     system_tools_keys: list[str]
     remote_vpn_configs: list[str]
     preformat_backup_alerts: list[str]
+    system_info: list[str]
     user_registry_findings: list[str]
     dev_credentials: list[str]
     detected_api_keys: list[str]
@@ -490,22 +491,41 @@ def _match_api_label(val: str) -> str | None:
     return None
 
 
+def _scan_env_node(
+    hive: RegHive, env_off: int, source_tag: str
+) -> list[str]:
+    """Kiolvas minden maszkolt API kulcsot egyetlen Environment csomópontból."""
+    hits: list[str] = []
+    for vname, (vtype, raw) in hive.get_values(env_off).items():
+        val = hive.format_value(vtype, raw)
+        if not val:
+            continue
+        label = _match_api_label(val)
+        if label:
+            hits.append(
+                f"{label} ({source_tag}\\{vname} -> {_mask_secret(val)})"
+            )
+    return hits
+
+
+def _scan_env_paths(
+    hive: RegHive, env_paths: list[list[str]], source_tag: str
+) -> list[str]:
+    """Kinyeri a maszkolt API kulcsokat a megadott Environment ágakból."""
+    hits = [
+        entry
+        for path in env_paths
+        for _fp, env_off in hive.find_paths(path)
+        for entry in _scan_env_node(hive, env_off, source_tag)
+    ]
+    return list(dict.fromkeys(hits))
+
+
 def _scan_ntuser_env(hive: RegHive, user_name: str) -> list[str]:
     """Kinyeri a maszkolt API kulcsokat az NTUSER.DAT Environment ágból."""
-    api_hits: list[str] = []
-    for _fp, env_off in hive.find_paths(["Environment"]):
-        for vname, (vtype, raw) in hive.get_values(env_off).items():
-            val = hive.format_value(vtype, raw)
-            label = _match_api_label(val) if val else None
-            if not label:
-                continue
-            entry = (
-                f"{label} (NTUSER[{user_name}]\\"
-                + f"Environment\\{vname} -> {_mask_secret(val)})"
-            )
-            if entry not in api_hits:
-                api_hits.append(entry)
-    return api_hits
+    return _scan_env_paths(
+        hive, [["Environment"]], f"NTUSER[{user_name}]\\Environment"
+    )
 
 
 def _scan_single_ntuser(nt_path: str) -> tuple[list[str], list[str]]:
@@ -545,6 +565,31 @@ def _scan_ntuser_hives(win_root: str) -> tuple[list[str], list[str]]:
             if a not in api_hits:
                 api_hits.append(a)
     return findings[:25], api_hits
+
+
+def _scan_system_hive(win_root: str) -> tuple[list[str], list[str]]:
+    """Kiolvas Windows gépnevet és rendszer Environment API kulcsokat a SYSTEM hive-ból."""
+    sys_files = _find_matching_files(
+        [
+            os.path.join(win_root, "Windows", "System32", "config", "SYSTEM"),
+            os.path.join(win_root, "windows", "system32", "config", "system"),
+        ],
+        must_be_file=True,
+    )
+    if not sys_files:
+        return [], []
+    try:
+        with open(sys_files[0], "rb") as f:
+            hive = RegHive(f.read())
+    except OSError:
+        return [], []
+    if hive.root_off is None:
+        return [], []
+    host_info = _query_software_paths(
+        hive, kp.SYSTEM_HOST_PATHS, kp.SYSTEM_HOST_VALS, prefix_label="SYSTEM"
+    )
+    sys_apis = _scan_env_paths(hive, kp.SYSTEM_ENV_PATHS, "SYSTEM\\Env")
+    return host_info[:6], sys_apis
 
 
 def scan_raw_software_hive(
@@ -737,8 +782,13 @@ def find_extra_license_files(win_root: str) -> ExtraFiles:
         pats["sys_tools"], must_be_file=True
     ) + _read_anydesk_and_steam(win_root)
     ntuser_findings, ntuser_apis = _scan_ntuser_hives(win_root)
+    system_info, system_apis = _scan_system_hive(win_root)
     all_apis = list(
-        dict.fromkeys(_extract_api_keys_from_files(clean_creds) + ntuser_apis)
+        dict.fromkeys(
+            _extract_api_keys_from_files(clean_creds)
+            + ntuser_apis
+            + system_apis
+        )
     )
 
     return {
@@ -760,6 +810,7 @@ def find_extra_license_files(win_root: str) -> ExtraFiles:
         "preformat_backup_alerts": _find_matching_files(
             pats["preformat"], must_be_file=False
         ),
+        "system_info": system_info,
         "user_registry_findings": ntuser_findings,
         "dev_credentials": clean_creds,
         "detected_api_keys": all_apis,
@@ -949,6 +1000,10 @@ def print_results(
     _print_section(
         "Segédprogramok és licencfájlok (HDSentinel, AIDA64, AnyDesk, VMware, Steam)",
         extras.get("system_tools_keys"),
+    )
+    _print_section(
+        "Windows Gépnév és hálózat (SYSTEM hive) / Machine Hostname",
+        extras.get("system_info"),
     )
     _print_section(
         "Felhasználói Registry találatok (NTUSER.DAT: IDM, EA, WinSCP, PuTTY)",

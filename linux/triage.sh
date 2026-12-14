@@ -109,6 +109,19 @@ GPU_SUMMARY=$(lspci 2>/dev/null | grep -iE "^[0-9a-f:.]+ (VGA compatible|3D|Disp
 PRIMARY_MAC=$(ip -br link show 2>/dev/null | awk '$1!="lo"{print $3; exit}' || true)
 [ -n "$PRIMARY_MAC" ] || PRIMARY_MAC="Nem elérhető / N/A"
 
+BATTERY_SUMMARY=""
+for bat in /sys/class/power_supply/BAT*; do
+    [ -d "$bat" ] || continue
+    b_full=$(cat "$bat/energy_full" 2>/dev/null || cat "$bat/charge_full" 2>/dev/null || echo "")
+    b_des=$(cat "$bat/energy_full_design" 2>/dev/null || cat "$bat/charge_full_design" 2>/dev/null || echo "")
+    b_cap=$(cat "$bat/capacity" 2>/dev/null || echo "")
+    if [ -n "$b_full" ] && [ -n "$b_des" ] && [ "$b_des" -gt 0 ] 2>/dev/null; then
+        b_health=$(awk -v f="$b_full" -v d="$b_des" 'BEGIN{printf "%.0f", (f/d)*100}')
+        BATTERY_SUMMARY="${BATTERY_SUMMARY}$(basename "$bat"): ${b_health}% health${b_cap:+ (${b_cap}% charged)} "
+    fi
+done
+[ -n "$BATTERY_SUMMARY" ] || BATTERY_SUMMARY="N/A (Asztali gép / Desktop vagy nincs akku)"
+
 TIMESTAMP=$(date "+%Y-%m-%d %H:%M:%S")
 
 # ==============================================================================
@@ -140,6 +153,7 @@ FŐ HARDVERKOMPONENSEK / MAIN HARDWARE COMPONENTS
 Processzor / Processor (CPU):      $CPU_SUMMARY ($(nproc 2>/dev/null || echo 1) threads)
 Rendszermemória / Total RAM:       $RAM_TOTAL
 Grafikus vezérlő / Graphics (GPU): $GPU_SUMMARY
+Akkumulátor / Battery Health:      $BATTERY_SUMMARY
 Elsődleges MAC / Primary MAC:      $PRIMARY_MAC
 ================================================================================
 (Részletes technikai napló és blokkeszközök / Detailed technical logs below)
@@ -462,7 +476,7 @@ elif [ -f "$SCRIPT_DIR/extract_keys.py" ]; then
         FOUND_WIN=0
         for win_mount in /mnt/* /media/* /run/media/*; do
             if [ -d "$win_mount/Windows/System32/config" ] || [ -d "$win_mount/windows/system32/config" ]; then
-                python3 "$SCRIPT_DIR/extract_keys.py" "$win_mount" --backup "$SAVES_DIR" >> "$OUT_FILE" 2>/dev/null || true
+                python3 -B "$SCRIPT_DIR/extract_keys.py" "$win_mount" --backup "$SAVES_DIR" >> "$OUT_FILE" 2>/dev/null || true
                 FOUND_WIN=1
                 break
             fi
@@ -475,6 +489,12 @@ elif [ -f "$SCRIPT_DIR/extract_keys.py" ]; then
             fi
         fi
     fi
+fi
+
+# 7b. UEFI Boot Sorrend / UEFI Boot Entries (if booted in UEFI mode)
+if [ -d /sys/firmware/efi ] && command -v efibootmgr >/dev/null 2>&1; then
+    log_section "UEFI BOOT BEJEGYZÉSEK / UEFI BOOT ENTRIES (EFIBOOTMGR)"
+    efibootmgr -v 2>/dev/null >> "$OUT_FILE" || true
 fi
 
 # 8. Kritikus naplóhibák / Critical dmesg log
